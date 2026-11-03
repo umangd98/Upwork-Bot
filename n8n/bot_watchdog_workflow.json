@@ -1,0 +1,168 @@
+{
+  "name": "Upwork bot watchdog",
+  "nodes": [
+    {
+      "id": "w1",
+      "name": "Every 30 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "w2",
+      "name": "Watchdog test webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "bot-watchdog-test",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Upwork Bot API"
+        }
+      },
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "bot-watchdog-test",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "w3",
+      "name": "Check bot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Upwork Bot API"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://REPLACE_BOT_URL/api/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "w4",
+      "name": "Evaluate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// ===== EDIT THESE =====\nconst CHANNEL = 'REPLACE_WITH_SLACK_CHANNEL_ID';\nconst BOT_URL = 'https://REPLACE_BOT_URL';\nconst MAX_POLL_AGE_MIN = 90;      // no successful poll for this long = problem\nconst RESTART_GRACE_MIN = 20;     // a bot that just (re)started gets this long to finish its first poll\nconst REMIND_EVERY_HOURS = 6;     // reminder while it stays down\n// =====================\n\nconst state = $getWorkflowStaticData('global');\nconst now = Date.now();\nconst input = $input.first().json || {};\n\n// Manual test: /webhook/bot-watchdog-test?simulate=down posts a labelled test message and never touches the saved state.\nlet simulate = null;\ntry { simulate = ($('Watchdog test webhook').first().json.query || {}).simulate || null; } catch (e) { /* triggered by the schedule */ }\n\nconst fmt = (ms) => `<!date^${Math.floor(ms / 1000)}^{date_short_pretty} {time}|${new Date(ms).toISOString()}>`;\nconst ago = (ms) => { const m = Math.round((now - ms) / 60000); return m < 90 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; };\n\n// ---- decide: healthy, or what is wrong\nlet problem = null;\nif (simulate === 'down') {\n  problem = '[TEST] simulated outage: this is only a test message';\n} else if (input.error) {\n  problem = `The bot did not answer (${String(input.error.message || input.error.code || 'network error').slice(0, 120)}). The app may be down or redeploying.`;\n} else if (input.statusCode === 404) {\n  problem = 'The bot is up but not logged in to Upwork (it is waiting at its login page, so it is NOT polling). This usually follows a restart.';\n} else if (input.statusCode === 403) {\n  problem = 'The bot refused the watchdog (HTTP 403): the secret in the \"Upwork Bot API\" credential no longer matches the bot\\'s BOT_API_SECRET.';\n} else if (input.statusCode !== 200) {\n  problem = `The bot answered with HTTP ${input.statusCode}.`;\n} else {\n  const hb = ((input.body || {}).heartbeat) || {};\n  const lastPoll = hb.last_poll_at ? Date.parse(hb.last_poll_at) : null;\n  const started = hb.process_started_at ? Date.parse(hb.process_started_at) : null;\n  if (lastPoll && now - lastPoll > MAX_POLL_AGE_MIN * 60000) {\n    problem = `The bot is logged in but has not polled for ${ago(lastPoll)} (last poll ${fmt(lastPoll)}).`;\n  } else if (!lastPoll && started && now - started > RESTART_GRACE_MIN * 60000) {\n    problem = `The bot started ${ago(started)} ago but has not completed a poll.`;\n  }\n}\n\nconst post = (text, detail) => [{ json: {\n  channel: CHANNEL, text,\n  blocks: [\n    { type: 'section', text: { type: 'mrkdwn', text: `*${text}*` } },\n    ...(detail ? [{ type: 'section', text: { type: 'mrkdwn', text: detail } }] : []),\n  ] } }];\n\n// ---- simulated outage: send and leave the saved state alone\nif (simulate === 'down') {\n  return post('🔴 [TEST] Upwork bot is down', `${problem}\\n*Fix:* open <${BOT_URL}/login|the bot's login page> and sign in with Upwork.`);\n}\n\n// ---- real state machine: speak only on a change, plus a reminder while down\nconst wasDown = state.down === true;\nif (problem) {\n  if (!wasDown) {\n    state.down = true; state.downSince = now; state.lastAlertAt = now;\n    return post('🔴 Upwork bot is down', `${problem}\\n*Fix:* open <${BOT_URL}/login|the bot's login page> and sign in with Upwork.\\n_Checked ${fmt(now)}. Nothing is being polled or alerted until this is fixed._`);\n  }\n  if (now - (state.lastAlertAt || 0) >= REMIND_EVERY_HOURS * 3600000) {\n    state.lastAlertAt = now;\n    return post('🔴 Upwork bot is STILL down', `${problem}\\n_Down for ${ago(state.downSince)} (since ${fmt(state.downSince)})._ <${BOT_URL}/login|Log in>`);\n  }\n  return [];\n}\n// healthy\nif (wasDown) {\n  const since = state.downSince;\n  state.down = false; state.downSince = null; state.lastAlertAt = 0; state.seen = true;\n  return post('✅ Upwork bot is back and polling', `It was down for about ${ago(since)}.`);\n}\nif (!state.seen) {\n  state.seen = true;\n  return post('👀 Bot watchdog is active', 'I check the bot every 30 minutes and will post here only if it goes down or comes back. The bot is healthy right now.');\n}\nreturn [];\n"
+      }
+    },
+    {
+      "id": "w5",
+      "name": "Slack: post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        100
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "slackApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $json.channel, text: $json.text, blocks: $json.blocks }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Every 30 minutes": {
+      "main": [
+        [
+          {
+            "node": "Check bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Watchdog test webhook": {
+      "main": [
+        [
+          {
+            "node": "Check bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check bot": {
+      "main": [
+        [
+          {
+            "node": "Evaluate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate": {
+      "main": [
+        [
+          {
+            "node": "Slack: post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

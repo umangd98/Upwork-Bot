@@ -282,6 +282,19 @@ Quiet is normal (only jobs that fit your rules produce alerts), so the bot also 
 - `GET /api/status` also shows `heartbeat.last_poll_at`, whether it succeeded, and the counts since the last summary.
 The n8n workflow in `n8n/` renders these; re-import it (or paste the two `Build ... message` Code nodes) after updating.
 
+### Watchdog: noticing when the bot itself is down
+A bot that can't log in (for example after a platform restart wipes its saved Upwork login) has no
+polling loop, so it can't report that it's down. `n8n/bot_watchdog_workflow.json` is a separate n8n
+workflow that checks `GET /api/status` every 30 minutes and posts to Slack **only on a change**:
+- **🔴 Upwork bot is down**: unreachable, waiting at its login page (HTTP 404), secret mismatch (403),
+  no successful poll for 90 min, or started but never polled. Includes a link to `/login`.
+- **🔴 still down** reminder every 6 hours; **✅ back and polling** when it recovers.
+- **👀 watchdog active** once, on its first healthy check.
+Setup: import it, set `BOT_URL` and `CHANNEL` at the top of the `Evaluate` node and the URL of `Check bot`,
+attach the "Upwork Bot API" Header Auth credential (the same one the bot-event webhook uses) and your Slack
+credential, then activate. Test it with `GET /webhook/bot-watchdog-test?simulate=down` (needs the secret;
+posts a labelled [TEST] message and doesn't change its state).
+
 ### Duplicate protection and the organization context
 Proposals are submitted **inside the agency's organization** (the SDK sends `X-Upwork-API-TenantId`
 = `UPWORK_AGENCY_ORG_ID`), so the agency's Connects are spent, not the personal account's. Search and
