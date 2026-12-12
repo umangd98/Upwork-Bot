@@ -313,6 +313,14 @@ The bot won't apply to the same work twice, in four layers:
 4. The local application table, so a job is never processed twice (note: it is wiped when the
    container's disk is, see "Known limits").
 
+### Looms in proposals
+Each letter can link one pre-recorded Loom, placed right after the opening paragraph.
+- `looms:` in `filters.yaml` lists the videos: the link (`url`), what it shows and which jobs it
+  suits. While drafting, the model picks the closest one and writes the sentence that introduces it;
+  a job nothing fits gets no video. The bot adds the link itself, so a job post can't change it.
+- To add, change or remove a video, edit that list. The startup log shows how many are ready.
+- The Loom's title is visible to the client, so keep client names out of it.
+
 ### Known limits
 - **Unverified Upwork call**: `applier.py` uses the `createJobProposal` mutation that the Upwork MCP
   exposes. It is not confirmed that this app's API key may call it. A refusal is shown in Slack as

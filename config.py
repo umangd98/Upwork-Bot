@@ -96,6 +96,8 @@ def load_filters() -> dict:
         "scoring": raw.get("scoring") or {},
         # Apply rules
         "apply": raw.get("apply") or {},
+        # Pre-recorded videos (see looms.py)
+        "looms": raw.get("looms") or {},
         # Pagination
         "page_size": min(int(raw.get("page_size", 50)), 50),
     }

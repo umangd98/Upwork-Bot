@@ -105,6 +105,97 @@ apply:
   milestone_split: [50, 50]   # fixed jobs: % per milestone
 
 # -------------------------------------------------------------------
+# LOOMS (looms.py) — pre-recorded videos the letter can link to
+# -------------------------------------------------------------------
+# The bot picks the closest one per job and links it after the opening paragraph; a job
+# nothing fits goes out without a video.
+# This file is public: never put client names in these descriptions.
+looms:
+  content_system:
+    url: https://www.loom.com/share/eabe1896660240e0ada3f95d96525e8b
+    shows: >-
+      A system we built for a company that writes content for many business clients. It
+      remembers each client's tone and rules, AI writes the outline and then the article,
+      and a senior person and the client approve before anything goes out.
+    good_for: >-
+      AI content or SEO writing, social media pipelines, assistants that remember context or
+      follow brand rules, human approval steps. Also the general pick for "automate the same
+      work our team repeats every day" and AI-workflow audits when nothing below is closer.
+  company_search:
+    url: https://www.loom.com/share/f28414046f0546928c070705830e9808
+    shows: >-
+      A business search tool we're building for a data company (say "we're building", not
+      launched): filter 1.4 million companies by industry, place and size, see them on a
+      map, find the right contacts, and manage staff access from an admin area.
+    good_for: >-
+      Searching or filtering large databases, data platforms, B2B data products, maps,
+      SaaS or web apps with an admin side, "our data sits in a system nobody can search".
+  ai_directory:
+    url: https://www.loom.com/share/f89240559bf5426f87b77c90c2fa85c5
+    shows: >-
+      A live industrial supplier directory we rebuilt: buyers type what they need in plain
+      English, get nearby suppliers and request a quote. It also tracks which suppliers
+      ChatGPT names and which it leaves out, and turns that into a sales list.
+    good_for: >-
+      Plain-English or AI search, directories, marketplaces, matching buyers to sellers,
+      AI features in an existing or legacy site, visibility in ChatGPT (GEO/AEO).
+  stock_tracking:
+    url: https://www.loom.com/share/07b43a6d9e804f079f7cadd971f8e288
+    shows: >-
+      A system we're building (say "we're building", not finished; no AI in it) for a company
+      that buys raw crops by the truckload: each delivery is followed from supplier to
+      warehouse to factory, with quality checks, weight differences flagged, a log of who
+      changed what, role-based screens and an owner dashboard.
+    good_for: >-
+      Operations dashboards, inventory, manufacturing, logistics, warehouses, supplier
+      tracking, ERP-style internal tools, replacing spreadsheets, roles and audit logs.
+  whatsapp_deals:
+    url: https://www.loom.com/share/b08060d9d2934b9eb061848c8531cdc9
+    shows: >-
+      A tool we built for luxury watch dealers: AI reads messages from hundreds of WhatsApp
+      groups, turns them into searchable listings with price and photo, sends a WhatsApp
+      alert when a good deal appears, and posts a request to all the groups at once.
+    good_for: >-
+      WhatsApp or chat automation, pulling clean data out of messy messages, emails or
+      documents, alerts and monitoring, price tracking, resale and trading businesses.
+  ebook_audio:
+    url: https://www.loom.com/share/85f37448bb4b4c7a8b3bd876743594a1
+    shows: >-
+      A tool we built for a YouTube channel owner: give it a topic or a video script and it
+      researches, writes, formats and checks a full ebook, and can also produce a script
+      with a voiceover.
+    good_for: >-
+      Generating long documents, ebooks, PDFs, reports, manuals or guides, repurposing
+      video or audio, voiceover, content products, creators and publishers.
+  restaurant_stock:
+    url: https://www.loom.com/share/b4253b9ba7f4497d9aa680645baac6de
+    shows: >-
+      A stock system for a restaurant group with one central store: kitchens request items
+      by phone, the store approves, the kitchen confirms what arrived, and the owner sees
+      stock value, low items, spending and month-end counts.
+    good_for: >-
+      Restaurants, hospitality, retail or any multi-location business, stock requests and
+      approvals, purchasing, simple mobile-friendly internal apps.
+  outreach:
+    url: https://www.loom.com/share/c894bf21c4d2437586c2a42f24eff918
+    shows: >-
+      An outreach system for a B2B client: it researches each company from public
+      information, scores whether they fit, writes a short personal email and follow-ups,
+      waits for a person to approve them, and shows the AI cost per lead.
+    good_for: >-
+      Lead generation, prospecting, enrichment, cold email, GTM and sales automation, lead
+      scoring, CRM work centred on leads and follow-up (HubSpot, GoHighLevel, Apollo, Clay).
+  agency_reporting:
+    url: https://www.loom.com/share/c346400d0cd44440850fbf3d73785a03
+    shows: >-
+      A reporting tool we built for a marketing agency with over 100 clients: pick a client
+      and dates, get traffic, Google rankings and ChatGPT visibility in one report with an
+      AI summary the team can edit, then share a link and see when the client opens it.
+    good_for: >-
+      Marketing agencies, client reporting, analytics dashboards, Google Analytics or
+      Search Console data, SEO, ads reporting, AI summaries of numbers.
+
+# -------------------------------------------------------------------
 # PAGINATION
 # -------------------------------------------------------------------
 # Max results per page (max 50)

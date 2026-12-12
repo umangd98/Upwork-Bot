@@ -77,6 +77,9 @@ def main() -> None:
     if gaps:
         logger.warning("Applying will fail until these are set: %s", ", ".join(gaps))
 
+    import looms
+    logger.info("Looms ready for proposals: %d.", len(looms.available(config.load_filters())))
+
     # ── Step 3: Start scheduler (background) + dashboard (main thread) ──
     logger.info("Tokens OK. Starting scheduler and dashboard.")
     from scheduler import start_scheduler
