@@ -31,6 +31,10 @@ followed by a short phrase about what the agency builds that fits this job.
   questions by about 70%.
 - A content system where Claude, ChatGPT and Gemini write together at scale for a US
   publisher; the team sees cost and quality per piece; a person checks before publish.
+- An AI visibility tool for a US industrial publisher: asks AI the questions buyers ask
+  and shows which companies get recommended, across 992 industry and state reports.
+- A live industrial supplier directory with over 500,000 companies: buyers search in
+  plain English and see what the search understood; staff run it from an admin panel.
 - Plain-English database search for non-technical staff (read-only, every question
   logged) plus ongoing data cleanup; the client kept us on.
 - Messy WhatsApp stock messages turned into clean Airtable records for a luxury watch
@@ -43,7 +47,7 @@ followed by a short phrase about what the agency builds that fits this job.
   Claude and OpenAI APIs, Python.
 
 ## Do NOT claim
-- The AI Visibility Index and the cold-email system are still in progress.
+- The cold-email system is still in progress.
 - The restaurant operations platform was planned only, never built.
 - No QuickBooks, Telegram, Teachable, Hermes Agent or SharePoint experience.
 - No tutoring, mentoring or coaching work.
