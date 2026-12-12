@@ -59,6 +59,19 @@ class TestDraftLimits(unittest.TestCase):
         result, _ = self.draft({"cover_letter": "Leads go cold — fast. Pages 3–5 – the rest"})
         self.assertTrue(result["cover_letter"].endswith("Leads go cold, fast. Pages 3–5, the rest"))
 
+    def test_template_phrases_are_sent_back(self):
+        result, calls = self.draft({"cover_letter": "I\u2019d love to streamline this. Top Rated on Upwork."}, {})
+        self.assertIn("i'd love to, streamlin, top rated", calls[1]["messages"][-1]["content"])
+        self.assertEqual(result["notes"], [])
+        _, calls = self.draft({"loom": None, "cover_letter": "I can do this."}, {})
+        self.assertIn("starts with 'I'", calls[1]["messages"][-1]["content"])
+        _, calls = self.draft({"loom": None, "cover_letter": "It\u2019s doable."})
+        self.assertEqual(len(calls), 1)
+
+    def test_arrows_never_go_out(self):
+        result, _ = self.draft({"cover_letter": "Lead $\\rightarrow$ call \u2192 deal -> done"})
+        self.assertTrue(result["cover_letter"].endswith("Lead, call, deal, done"))
+
     def test_screening_answers_match_upworks_questions(self):
         result, calls = self.draft(
             {"screening_answers": [{"question": "reworded", "answer": "We'd start with the list.", "needs": ""},

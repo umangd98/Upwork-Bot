@@ -109,9 +109,17 @@ def _ask(system: str, messages: list[dict]) -> str:
                    if block.get("type") == "text")
 
 
+# Phrases that make a letter read as a template; the model is asked to rewrite them.
+_CLICHES = re.compile(
+    r"excited to apply|came across your|i'd love to|perfect fit|in today's|look no further|seamless"
+    r"|streamlin|leverag|\brobust\b|\btailored\b|moreover|therefore|additionally|furthermore"
+    r"|thank you for considering|top rated", re.I)
+
+
 def _clean(text) -> str:
-    """Long dashes read as AI-written, so they never go out."""
+    """Long dashes and arrows read as AI-written and paste badly, so they never go out."""
     text = text if isinstance(text, str) else ""
+    text = re.sub(r"[ \t]*(?:\$?\\(?:right|Right)arrow\$?|\u2192|->)[ \t]*", ", ", text)
     return re.sub(r"[ \t]*\u2014[ \t]*|[ \t]+\u2013[ \t]+", ", ", text).strip()
 
 
@@ -152,6 +160,11 @@ def _problems(reply: dict, letter: str, answers: list[dict], filters: dict) -> l
     line = _clean(reply.get("loom_line"))
     if video and len(line) > looms.max_line(video["url"]):
         out.append(f"loom_line is {len(line)} characters; the limit is 110.")
+    found = sorted({m.lower() for m in _CLICHES.findall(letter.replace("\u2019", "'"))})
+    if found:
+        out.append(f"The letter sounds like a template: {', '.join(found)}. Say it in plain words.")
+    if re.match(r"I\b", letter):
+        out.append("The letter starts with 'I'; start with their problem instead.")
     for a in answers:
         words = len(a["answer"].split())
         if words > ANSWER_MAX_WORDS:
