@@ -107,7 +107,7 @@ apply:
 # -------------------------------------------------------------------
 # LOOMS (looms.py) — pre-recorded videos the letter can link to
 # -------------------------------------------------------------------
-# The bot picks the closest one per job and links it after the opening paragraph; a job
+# The bot picks the closest one per job and links it in the first 180 characters; a job
 # nothing fits goes out without a video.
 # This file is public: never put client names in these descriptions.
 looms:

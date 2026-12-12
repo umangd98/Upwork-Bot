@@ -313,8 +313,26 @@ The bot won't apply to the same work twice, in four layers:
 4. The local application table, so a job is never processed twice (note: it is wiped when the
    container's disk is, see "Known limits").
 
+### Approving from Slack
+Every alert that needs a decision (approval, dry run, cap reached, failed) starts with a private
+**Approve, edit or skip** link. It opens a page on the bot with the letter and the screening answers:
+edit them, then press *Approve and send*, *Save only* or *Skip*. Opening the link sends nothing.
+- Works without Slack buttons or HTTPS on n8n: the bot's own HTTPS address is used (taken from
+  `UPWORK_REDIRECT_URI`), and links are signed with `BOT_API_SECRET`.
+- Anyone who can read the Slack channel can approve.
+- After a redeploy old links stop working; open jobs are alerted again with new links.
+
+### Letter rules and questions
+- Whole letter at most 700 characters, Loom link inside the first 180. If a draft breaks a limit the
+  model gets two tries to fix it; if it still does, the job waits for you with a note.
+- Tone rules and an example live in `letter_context.md`.
+- Upwork's screening questions are read from the job, answered in under 100 words each and submitted
+  with the proposal. Questions asked in the post itself are answered below the letter (on top of the 700).
+- The model must not guess. Anything it can't answer is left blank, the job needs your approval even
+  with auto-apply on, and nothing can be sent until you fill it in.
+
 ### Looms in proposals
-Each letter can link one pre-recorded Loom, placed right after the opening paragraph.
+Each letter can link one pre-recorded Loom, placed in the first 180 characters.
 - `looms:` in `filters.yaml` lists the videos: the link (`url`), what it shows and which jobs it
   suits. While drafting, the model picks the closest one and writes the sentence that introduces it;
   a job nothing fits gets no video. The bot adds the link itself, so a job post can't change it.
@@ -325,8 +343,8 @@ Each letter can link one pre-recorded Loom, placed right after the opening parag
 - **Unverified Upwork call**: `applier.py` uses the `createJobProposal` mutation that the Upwork MCP
   exposes. It is not confirmed that this app's API key may call it. A refusal is shown in Slack as
   "❌ Apply failed" with Upwork's message and the job link; nothing is lost.
-- Jobs with **required screening questions** will likely fail to submit; the post's questions are listed
-  in the Slack message so you can answer them on Upwork.
+- If Upwork won't tell the bot a job's screening questions, it applies without answers and Upwork may
+  refuse; Slack then shows "❌ Apply failed".
 - The bot can't look up the client's first name from reviews (the search API doesn't return them);
   the letter uses a name only if the post states it.
 - Slack edit boxes hold 3,000 characters; longer letters can't be edited in Slack.

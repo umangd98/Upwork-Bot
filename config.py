@@ -3,6 +3,8 @@ config.py — Loads environment variables and filter configuration.
 """
 
 import os
+from urllib.parse import urlsplit
+
 import yaml
 from dotenv import load_dotenv
 
@@ -14,6 +16,10 @@ load_dotenv()
 UPWORK_CLIENT_ID: str = os.getenv("UPWORK_CLIENT_ID", "")
 UPWORK_CLIENT_SECRET: str = os.getenv("UPWORK_CLIENT_SECRET", "")
 UPWORK_REDIRECT_URI: str = os.getenv("UPWORK_REDIRECT_URI", "http://localhost:9876/callback")
+# The bot's own HTTPS address, taken from the login callback it already uses. Slack review
+# links point here (see review.py); empty when running locally over http.
+_callback = urlsplit(UPWORK_REDIRECT_URI)
+PUBLIC_URL: str = f"https://{_callback.netloc}" if _callback.scheme == "https" else ""
 WEBHOOK_URL: str = os.getenv("WEBHOOK_URL", "")
 POLL_INTERVAL_MINUTES: int = int(os.getenv("POLL_INTERVAL_MINUTES", "30"))
 AUTH_SERVER_PORT: int = int(os.getenv("AUTH_SERVER_PORT", "9876"))

@@ -45,12 +45,13 @@ class TestInsert(unittest.TestCase):
     def add(self, letter=LETTER, key="outreach", line="Here is how we did it."):
         return looms.add_to_letter(letter, key, line, FILTERS)
 
-    def test_goes_after_the_hook(self):
-        self.assertEqual(self.add().split("\n\n")[:2], [HOOK, f"Here is how we did it: {A}"])
-
-    def test_greeting_or_code_word_is_not_the_hook(self):
-        parts = self.add("PINEAPPLE\n\nHi Sam,\n\n" + LETTER).split("\n\n")
-        self.assertEqual(parts[2:4], [HOOK, f"Here is how we did it: {A}"])
+    def test_whole_link_is_in_the_first_180_characters(self):
+        longest = "x" * looms.max_line(A)
+        for line in ("Here is how we did it.", longest, "y" * 400):
+            letter = self.add(line=line)
+            self.assertIn(A, letter[:180])
+            self.assertTrue(letter.endswith("\n\n" + LETTER))
+        self.assertTrue(self.add(line=longest).startswith(longest))
 
     def test_no_match_leaves_letter_alone(self):
         for key in (None, "", "nope", "unlinked", ["outreach"]):
@@ -62,10 +63,6 @@ class TestInsert(unittest.TestCase):
 
     def test_tool_names_with_a_dot_are_fine(self):
         self.assertIn(f"Like your Make.com flow: {A}", self.add(line="Like your Make.com flow"))
-
-    def test_too_long_drops_the_video(self):
-        letter = HOOK + "\n\n" + "x" * 4900
-        self.assertEqual(self.add(letter), letter)
 
 
 class TestDraft(unittest.TestCase):

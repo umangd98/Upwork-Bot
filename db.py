@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS applications (
     proposal_id TEXT,
     error       TEXT,
     created_at  TEXT NOT NULL,
-    applied_at  TEXT
+    applied_at  TEXT,
+    answers     TEXT                -- JSON [{question, answer, needs}] for screening questions
 );
 """
 
@@ -53,6 +54,8 @@ def _connect() -> sqlite3.Connection:
     conn.execute(_CREATE_TABLE)
     conn.execute(_CREATE_INDEX)
     conn.execute(_CREATE_APPLICATIONS)
+    if "answers" not in {r["name"] for r in conn.execute("PRAGMA table_info(applications)")}:
+        conn.execute("ALTER TABLE applications ADD COLUMN answers TEXT")   # older database file
     conn.commit()
     return conn
 
@@ -157,7 +160,12 @@ def get_application(job_id: str) -> dict | None:
 
 
 _UPDATABLE = {"status", "letter", "bid", "slack_ts", "slack_channel",
-              "proposal_id", "error", "applied_at", "mode"}
+              "proposal_id", "error", "applied_at", "mode", "answers"}
+
+
+def answers_of(app: dict) -> list[dict]:
+    """Screening questions of a stored application: [{question, answer, needs}]."""
+    return json.loads(app.get("answers") or "[]")
 
 
 def update_application(job_id: str, **fields) -> None:

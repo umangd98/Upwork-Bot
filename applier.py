@@ -11,6 +11,7 @@ lost.
 import logging
 
 import config
+import db
 import scoring
 from upwork_client import execute_graphql, get_client
 
@@ -44,6 +45,10 @@ def milestones_for(total: float, split: list) -> list[dict]:
             for i, a in enumerate(amounts)]
 
 
+def _answers(app: dict) -> list[dict]:
+    return [{"question": a["question"], "answer": a["answer"]} for a in db.answers_of(app)]
+
+
 def build_mcp_params(app: dict, job: dict, filters: dict) -> dict:
     """
     Exact `params` for the Upwork MCP manage_proposals action=create, so the Claude
@@ -55,6 +60,9 @@ def build_mcp_params(app: dict, job: dict, filters: dict) -> dict:
         "charged_amount": float(app["bid"]),
         "cover_letter": app["letter"],
     }
+    answers = _answers(app)
+    if answers:
+        params["answers"] = answers
     if scoring.fixed_budget(job) is not None:
         params["payment_mode"] = "by_milestone"
         params["estimated_duration"] = "less_than_1_month"
@@ -86,6 +94,9 @@ def build_input(app: dict, job: dict, filters: dict) -> dict:
     if contractor:
         payload["selectedContractor"] = contractor
 
+    answers = _answers(app)
+    if answers:
+        payload["questions"] = answers
     if scoring.fixed_budget(job) is not None:
         payload["milestones"] = milestones_for(
             float(app["bid"]), cfg.get("milestone_split") or [50, 50])

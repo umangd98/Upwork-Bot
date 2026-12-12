@@ -21,6 +21,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import config
 import profile_metrics
 from api_routes import api as api_blueprint
+from review import review as review_blueprint
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ app = Flask(__name__)
 # that Flask constructs https:// redirect URLs instead of http://.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 app.register_blueprint(api_blueprint)
+app.register_blueprint(review_blueprint)
 
 # ---------------------------------------------------------------------------
 # Optional Basic Auth

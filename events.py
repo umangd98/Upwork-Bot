@@ -10,12 +10,15 @@ Event types (field "event"):
   skipped          you pressed Skip
 """
 
+import hashlib
+import hmac
 import logging
 import time
 
 import requests
 
 import config
+import db
 import scoring
 
 logger = logging.getLogger(__name__)
@@ -32,6 +35,18 @@ def _budget(job: dict) -> str:
     if lo or hi:
         return f"${lo or '?'}–${hi or '?'}/hr"
     return "not stated"
+
+
+def review_token(job_id: str) -> str:
+    return hmac.new(config.BOT_API_SECRET.encode(), f"review:{job_id}".encode(),
+                    hashlib.sha256).hexdigest()[:32]
+
+
+def review_url(job_id: str) -> str | None:
+    """Private approve/edit/skip link (review.py), or None without a secret or HTTPS address."""
+    if not (config.BOT_API_SECRET and config.PUBLIC_URL):
+        return None
+    return f"{config.PUBLIC_URL}/review/{job_id}/{review_token(job_id)}"
 
 
 def build_payload(event: str, app: dict, job: dict, *, window_count: int,
@@ -60,6 +75,7 @@ def build_payload(event: str, app: dict, job: dict, *, window_count: int,
         "daily_cap": cap,
         "proposal_id": app.get("proposal_id"),
         "error": app.get("error"),
+        "answers": db.answers_of(app),
     }
     if extra:
         payload.update(extra)

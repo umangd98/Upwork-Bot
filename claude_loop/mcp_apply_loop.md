@@ -29,7 +29,7 @@ Account: AgileMorph Solutions agency, `org_uid` 648377821962256384 (proposals go
       item's `params` EXACTLY as given. Do not change the letter, the amount, the
       milestones or the duration, and add no boost, attachments or highlights.
    c. Do NOT confirm, and report a failure instead, if any of these is true:
-      - the preview lists screening questions that need answers: report them in
+      - the preview lists screening questions that `params.answers` does not cover: report them in
         `screening_questions` so Slack can show them;
       - `can_apply` is false, the create call errors, or the job can't be opened;
       - the previewed bid or milestone total differs from `params`, or the previewed

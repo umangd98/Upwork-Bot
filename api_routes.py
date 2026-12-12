@@ -18,7 +18,6 @@ POST /api/result/<job_id>           session reports {ok, proposal_id | error}
 """
 
 import hmac
-import json
 import logging
 from functools import wraps
 
@@ -27,15 +26,12 @@ from flask import Blueprint, jsonify, request
 import applied_jobs
 import config
 import db
-import events
 import heartbeat
 import pipeline
 
 logger = logging.getLogger(__name__)
 
 api = Blueprint("api", __name__, url_prefix="/api")
-
-MAX_LETTER = 5000  # Upwork's cover-letter limit
 
 
 def _authorized() -> bool:
@@ -160,9 +156,9 @@ def save_letter(job_id):
     letter = ((request.get_json(silent=True) or {}).get("letter") or "").strip()
     if not letter:
         return jsonify({"ok": False, "message": "Letter is empty."}), 400
-    if len(letter) > MAX_LETTER:
+    if len(letter) > pipeline.MAX_LETTER:
         return jsonify({"ok": False,
-                        "message": f"Letter is {len(letter)} chars; Upwork's limit is {MAX_LETTER}."}), 400
+                        "message": f"Letter is {len(letter)} chars; Upwork's limit is {pipeline.MAX_LETTER}."}), 400
     db.update_application(job_id, letter=letter)
     return jsonify({"ok": True, "message": "Cover letter updated.", "cover_letter": letter})
 
@@ -181,13 +177,5 @@ def skip(job_id):
     app = db.get_application(job_id)
     if not app:
         return jsonify({"ok": False, "message": "Unknown job."}), 404
-    if app["status"] in ("applied", "applying"):
-        return jsonify({"ok": False, "message": f"Already {app['status']}."}), 409
-    db.update_application(job_id, status="skipped")
-    if _notify():
-        fresh = db.get_application(job_id)
-        job = json.loads(fresh["job_json"])
-        cap = int((_filters().get("apply") or {}).get("daily_cap", 10))
-        events.post(events.build_payload("skipped", fresh, job,
-                                         window_count=db.applications_in_window(24), cap=cap))
-    return jsonify({"ok": True, "message": "Skipped."})
+    result = pipeline.skip_application(job_id, _filters(), notify=_notify())
+    return jsonify(result), (200 if result["ok"] else 409)

@@ -24,8 +24,12 @@ import cover_letter
 import db
 import events
 import scoring
+import screening
 
 logger = logging.getLogger(__name__)
+
+MAX_LETTER = 5000   # Upwork's cover-letter limit
+REVIEWABLE = ("needs_approval", "dry_run", "cap_reached", "apply_failed")
 
 
 # ---------------------------------------------------------------------------
@@ -104,6 +108,14 @@ def _emit(event: str, app: dict, filters: dict, **extra) -> None:
         event, app, job,
         window_count=db.applications_in_window(24), cap=cap, extra=extra or None,
     )
+    # These go into fields the n8n workflow already shows, so it needs no changes.
+    if payload["answers"]:
+        payload["cover_letter"] += "\n\n--- Screening answers ---" + "".join(
+            f"\n\nQ: {a['question']}\nA: {a['answer'] or '(needs your answer)'}" for a in payload["answers"])
+    url = events.review_url(app["job_id"]) if event in REVIEWABLE else None
+    if url:
+        payload["review_url"] = url
+        payload["description"] = f"👉 Approve, edit or skip: {url}\n\n{payload['description']}"
     events.post(payload)
 
 
@@ -136,6 +148,22 @@ def current_payload(job_id: str, filters: dict) -> dict | None:
 # Applying (shared by auto-apply and the Slack button)
 # ---------------------------------------------------------------------------
 
+def missing_input(app: dict) -> list[str]:
+    """What the drafts still need from a human. Nothing is sent while this isn't empty."""
+    missing = [a.get("needs") or a["question"] for a in db.answers_of(app) if not a["answer"]]
+    return missing + re.findall(re.escape(cover_letter.NEEDS_ANSWER) + r"\s*([^\]]*)\]", app.get("letter") or "")
+
+
+def skip_application(job_id: str, filters: dict, notify: bool = True) -> dict:
+    app = db.get_application(job_id)
+    if app["status"] in ("applied", "applying"):
+        return {"ok": False, "message": f"Already {app['status']}."}
+    db.update_application(job_id, status="skipped")
+    if notify:
+        _emit("skipped", db.get_application(job_id), filters)
+    return {"ok": True, "message": "Skipped."}
+
+
 def apply_application(job_id: str, filters: dict, notify: bool = True) -> dict:
     """
     Submit a stored application. Returns {"ok": bool, "status": str, "message": str}.
@@ -151,6 +179,11 @@ def apply_application(job_id: str, filters: dict, notify: bool = True) -> dict:
 
     if app["status"] in ("queued", "submitting"):
         return {"ok": True, "status": app["status"], "message": "Already queued for submission."}
+
+    missing = missing_input(app)
+    if missing:
+        return {"ok": False, "status": app["status"],
+                "message": "Not sent, it still needs your answer: " + "; ".join(missing)}
 
     cap = int((filters.get("apply") or {}).get("daily_cap", 10))
     if db.applications_in_window(24) >= cap:
@@ -264,6 +297,8 @@ def process_job(job: dict, filters: dict) -> bool:
 
     similar = applied_jobs.similar_applied(job.get("title"))
 
+    job["screening_questions"] = screening.fetch(job_id) or []
+
     try:
         draft = cover_letter.draft(job, filters)
     except Exception:
@@ -271,8 +306,12 @@ def process_job(job: dict, filters: dict) -> bool:
         return False
 
     mode = choose_mode(job, cfg)
-    if similar:
-        mode = "approval"   # a title match may be a repost of something we applied to: ask first
+    notes = list(draft.get("notes") or [])
+    if similar:   # a title match may be a repost of something we applied to
+        notes.insert(0, f"Possible repost: you already applied to a job titled '{similar['title']}' "
+                        f"(id {similar['job_id']}). Check before applying.")
+    if notes:
+        mode = "approval"   # anything doubtful waits for you
     bid = choose_bid(job, cfg)
 
     if not draft["apply"]:
@@ -283,20 +322,17 @@ def process_job(job: dict, filters: dict) -> bool:
         return True
 
     db.add_application(job_id, mode, job.get("title", ""), job, draft["cover_letter"], bid)
-    if similar:
-        db.update_application(job_id, error=(
-            f"Possible repost: you already applied to a job titled '{similar['title']}' "
-            f"(id {similar['job_id']}). Check before applying."))
+    db.update_application(job_id, answers=json.dumps(draft.get("answers") or []),
+                          error=" ".join(notes) or None)
     app = db.get_application(job_id)
     cap = int(cfg.get("daily_cap", 10))
-    extra = {"screening_questions": draft.get("screening_questions_in_post") or []}
 
     if mode == "approval":
-        _emit("needs_approval", app, filters, **extra)
+        _emit("needs_approval", app, filters)
     elif db.applications_in_window(24) >= cap:
-        _emit("cap_reached", app, filters, **extra)
+        _emit("cap_reached", app, filters)
     elif not config.AUTO_APPLY_ENABLED:
-        _emit("dry_run", app, filters, **extra)
+        _emit("dry_run", app, filters)
     else:
         apply_application(job_id, filters)
     return True
