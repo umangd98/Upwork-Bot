@@ -197,11 +197,11 @@ class TestSearchFailuresAreNotSilent(unittest.TestCase):
 
     def test_first_page_exception_raises(self):
         with self.assertRaises(search_filters.SearchError):
-            self._search([ConnectionError("down")])
+            self._search([ConnectionError("down")] * 2)
 
     def test_first_page_graphql_error_without_data_raises(self):
         with self.assertRaisesRegex(search_filters.SearchError, "token expired"):
-            self._search([{"errors": [{"message": "token expired"}]}])
+            self._search([{"errors": [{"message": "token expired"}]}] * 2)
 
     def test_an_empty_but_valid_result_is_fine(self):
         page = {"data": {"marketplaceJobPostingsSearch": {"edges": [], "pageInfo": {"hasNextPage": False}}}}

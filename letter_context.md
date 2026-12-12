@@ -76,7 +76,7 @@ Sarvesh
 - Sign-up and waitlist system inside Salesforce for a nonprofit network.
 - A healthcare document rule engine that saves analysts about an hour a day.
 - Automation tools we work in: n8n, Make, Zapier, GoHighLevel, HubSpot, Airtable,
-  Claude and OpenAI APIs, Python.
+  Claude and OpenAI APIs, Python. For web apps: React, Next.js, Postgres.
 
 ## Do NOT claim
 - The cold-email system is still in progress.

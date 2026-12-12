@@ -21,7 +21,6 @@ UPWORK_REDIRECT_URI: str = os.getenv("UPWORK_REDIRECT_URI", "http://localhost:98
 _callback = urlsplit(UPWORK_REDIRECT_URI)
 PUBLIC_URL: str = f"https://{_callback.netloc}" if _callback.scheme == "https" else ""
 WEBHOOK_URL: str = os.getenv("WEBHOOK_URL", "")
-POLL_INTERVAL_MINUTES: int = int(os.getenv("POLL_INTERVAL_MINUTES", "30"))
 AUTH_SERVER_PORT: int = int(os.getenv("AUTH_SERVER_PORT", "9876"))
 
 # Paths
@@ -30,6 +29,16 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 TOKEN_FILE = os.path.join(DATA_DIR, "tokens.json")
 DB_FILE = os.path.join(DATA_DIR, "jobs.db")
 FILTERS_FILE = os.path.join(BASE_DIR, "filters.yaml")
+
+
+def _poll_minutes() -> int:
+    """`poll_minutes` in filters.yaml, else the environment variable, else 30."""
+    with open(FILTERS_FILE, "r") as f:
+        value = (yaml.safe_load(f) or {}).get("poll_minutes")
+    return max(1, int(value or os.getenv("POLL_INTERVAL_MINUTES", "30")))
+
+
+POLL_INTERVAL_MINUTES: int = _poll_minutes()
 METRICS_FILE = os.path.join(DATA_DIR, "profile_metrics.json")
 
 # Profile metrics retention (days to keep daily snapshots)

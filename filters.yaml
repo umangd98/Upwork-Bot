@@ -4,9 +4,12 @@
 # API-SIDE FILTERS (sent directly in the GraphQL query)
 # -------------------------------------------------------------------
 
+# How often the bot looks for new jobs (wins over the POLL_INTERVAL_MINUTES env variable)
+poll_minutes: 10
+
 # Free-text keyword search (Lucene partial syntax supported)
 # Examples: "python web scraping", "react OR vue", "machine learning"
-keywords: "n8n OR \"make.com\" OR zapier OR \"AI agent\" OR \"AI agents\" OR \"AI automation\" OR \"workflow automation\" OR GoHighLevel OR \"LLM\" OR \"Claude\" OR \"OpenAI\""
+keywords: "n8n OR \"make.com\" OR zapier OR \"AI agent\" OR \"AI agents\" OR \"AI automation\" OR \"workflow automation\" OR GoHighLevel OR \"LLM\" OR \"Claude\" OR \"OpenAI\" OR \"Go High Level\" OR HighLevel OR GHL OR \"AI app\" OR \"AI SaaS\" OR \"AI platform\" OR \"AI engineer\" OR \"AI developer\" OR dashboard OR \"directory site\" OR \"directory website\" OR \"directory platform\" OR \"business directory\" OR \"online directory\""
 
 # Skills — canonical slug names, OR logic (job matches if ANY skill present)
 # Use lookup_skills.py to discover the correct slugs
@@ -98,7 +101,7 @@ apply:
   daily_cap: 10               # max proposals in any rolling 24 hours
   heartbeat_hours: 6          # Slack "bot is running" summary every N hours (0 = off)
   error_alert_hours: 2        # at most one poll-failure alert per N hours
-  max_per_cycle: 10           # max new jobs drafted per 30-min poll (limits API spend and Slack flood)
+  max_per_cycle: 4            # max new jobs drafted per 10-min poll (limits API spend and Slack flood)
   auto_below_budget: 3000     # fixed jobs under this apply automatically
                               # (3,000 and above wait for your Slack approval)
   hourly_bid: 40              # $/hr we bid on hourly jobs

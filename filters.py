@@ -130,14 +130,16 @@ def _build_inline_filter(filters: dict, offset: str = "0") -> str:
     return ", ".join(parts)
 
 
-def _build_search_query(filters: dict, offset: str = "0") -> str:
+def _build_search_query(filters: dict, offset: str = "0", newest_first: bool = True) -> str:
     """Build the complete GraphQL query with all filters inlined."""
+    sort = "    sortAttributes: [{ field: RECENCY }]\n" if newest_first else ""
     filter_block = _build_inline_filter(filters, offset)
     return (
         "query {\n"
         "  marketplaceJobPostingsSearch(\n"
         f"    marketPlaceJobFilter: {{ {filter_block} }}\n"
         "    searchType: USER_JOBS_SEARCH\n"
+        f"{sort}"
         "  ) {\n"
         f"    {_RESPONSE_FIELDS}\n"
         "  }\n"
@@ -217,6 +219,20 @@ class SearchError(RuntimeError):
     """The first page of the job search failed (expired login, API error ...)."""
 
 
+def _first_page(client, filters: dict) -> tuple[dict, bool]:
+    """(first page, newest_first). If Upwork refuses the sorted search, ask again unsorted:
+    an unsorted search beats none."""
+    try:
+        result = execute_graphql(client, _build_search_query(filters), {})
+        data = ((result or {}).get("data") or {}).get("marketplaceJobPostingsSearch")
+        if data or not (result or {}).get("errors"):
+            return result, True
+        logger.warning("Sorted search refused, trying without sorting: %s", result["errors"])
+    except Exception as exc:
+        logger.warning("Sorted search failed, trying without sorting: %s", exc)
+    return execute_graphql(client, _build_search_query(filters, newest_first=False), {}), False
+
+
 def search_jobs() -> list[dict]:
     """
     Query the Upwork API, paginate through results, apply post-filters,
@@ -231,15 +247,18 @@ def search_jobs() -> list[dict]:
     all_jobs: list[dict] = []
     offset: str = "0"
     page = 0
-    max_pages = 5  # safety cap
+    max_pages = 5  # safety cap, so newest first matters: later results are never read
+    newest_first = True
 
     while page < max_pages:
         page += 1
-        query = _build_search_query(filters, offset)
         logger.info("Fetching page %d (offset=%s) …", page, offset)
 
         try:
-            result = execute_graphql(client, query, {})
+            if page == 1:
+                result, newest_first = _first_page(client, filters)
+            else:
+                result = execute_graphql(client, _build_search_query(filters, offset, newest_first), {})
         except Exception as exc:
             logger.exception("GraphQL request failed on page %d", page)
             if page == 1:

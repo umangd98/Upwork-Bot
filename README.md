@@ -35,7 +35,7 @@ UPWORK_CLIENT_ID=your_client_id
 UPWORK_CLIENT_SECRET=your_client_secret
 UPWORK_REDIRECT_URI=http://localhost:9876/callback
 WEBHOOK_URL=https://your-endpoint.example.com/webhook
-POLL_INTERVAL_MINUTES=10
+POLL_INTERVAL_MINUTES=10   # only used if filters.yaml has no poll_minutes
 AUTH_SERVER_PORT=9876
 ```
 
@@ -224,8 +224,8 @@ The bot never talks to Slack directly; n8n does.
 ### Setup
 1. **Bot env vars** (DigitalOcean → Settings): `ANTHROPIC_API_KEY`, `N8N_WEBHOOK_URL`,
    `BOT_API_SECRET` (long random string), `UPWORK_AGENCY_ORG_ID`, `UPWORK_FREELANCER_ID`.
-   Leave `AUTO_APPLY_ENABLED=false` at first. If you previously set `POLL_INTERVAL_MINUTES`,
-   change it to `30`.
+   Leave `AUTO_APPLY_ENABLED=false` at first. How often it checks for jobs is
+   `poll_minutes` in `filters.yaml`.
 2. **n8n**: import `n8n/upwork_slack_workflow.json`, then
    - create a *Header Auth* credential named `Upwork Bot API` (name `Authorization`,
      value `Bearer <BOT_API_SECRET>`) and attach it to the first webhook and every `Bot:` node;
