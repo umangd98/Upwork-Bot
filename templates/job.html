@@ -60,6 +60,7 @@ $("send").addEventListener("click",e=>{e.preventDefault();$("surebid").textConte
 {% if row.applicants is not none %}<dt>Applied</dt><dd>{{ row.applicants }}</dd>{% endif %}
 {% if d.bid_avg %}<dt>Average bid</dt><dd>{{ d.bid_avg | dollars }}</dd><dt>Lowest</dt><dd>{{ d.bid_min | dollars }}</dd><dt>Highest</dt><dd>{{ d.bid_max | dollars }}</dd>{% endif %}
 {% for name, key in [("Interviewing", "interviewing"), ("Invites sent", "invites"), ("Hired", "hired"), ("Looking for", "to_hire")] %}{% if d[key] is not none %}<dt>{{ name }}</dt><dd>{{ d[key] }}</dd>{% endif %}{% endfor %}
+{% if "activity" in (d.no_access or []) %}<dt>Bids and interviews</dt><dd>Only on Upwork</dd>{% endif %}
 {% if d.last_activity %}<dt>Client last active</dt><dd>{{ d.last_activity | ago }}</dd>{% endif %}</dl><p class="hint">Updated {{ row.details_at | ago }}. The Connects price is only shown on Upwork.</p>
 {% else %}<p class="muted">{% if detail_error %}Couldn't load this from Upwork: {{ detail_error }}{% else %}Press Refresh to load bids and interviews.{% endif %}</p>{% endif %}</section>
 {% if not editable %}<section class="card"><h2>Boosts on this job</h2>{{ boost_table() }}{% if my_boost %}<p>You boosted with {{ my_boost.bid }} Connects{% if my_boost.paid <= 0 %}, and they came back{% endif %}.</p>{% endif %}</section>{% endif %}

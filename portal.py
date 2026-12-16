@@ -30,6 +30,7 @@ import review
 import scheduler
 import scoring
 import settings
+import upwork_client
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ def _view(row: dict) -> dict:
 @portal.app_context_processor
 def _common() -> dict:
     return {"persistent": db.is_persistent(), "status_labels": account.STATUS_LABELS,
-            "blocker_names": job_filters.BLOCKER_NAMES}
+            "blocker_names": job_filters.BLOCKER_NAMES, "login_problem": upwork_client.login_problem()}
 
 
 # ---------------------------------------------------------------------------
@@ -351,7 +352,8 @@ def sync():
     """Copy proposals and Connects again."""
     target = "portal.connects" if request.form.get("what") == "connects" else "portal.applied"
     error = account.sync_connects() if target == "portal.connects" else account.sync_proposals()
-    flash(f"Upwork refused: {error}" if error else "Updated from Upwork.", "error" if error else "message")
+    if not error:       # the page itself shows why an update failed
+        flash("Updated from Upwork.")
     return redirect(url_for(target))
 
 

@@ -7,6 +7,7 @@ Handles token loading, persistence, and automatic refresh.
 import json
 import logging
 import os
+import re
 import threading
 import time
 
@@ -14,6 +15,7 @@ import time
 os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 
 import upwork
+from oauthlib.oauth2 import OAuth2Error
 from upwork.routers import graphql
 
 import config
@@ -38,6 +40,8 @@ def _load_token() -> dict | None:
 
 def save_token(token: dict) -> None:
     """Persist an OAuth2 token dict."""
+    global _login_problem
+    _login_problem = None
     if db.is_persistent():
         db.set_setting("upwork_token", dict(token))
         return
@@ -125,12 +129,87 @@ def _use_latest_token(client: upwork.Client) -> bool:
     return float(latest.get("expires_at") or 0) < time.time() + 60
 
 
-def execute_graphql(client: upwork.Client, query: str, variables: dict, save: bool = True) -> dict:
-    """Execute a GraphQL query and return the parsed response. Pass save=False for a login that
-    isn't the bot's (yet), so the two are never mixed up."""
-    body = {"query": query, "variables": variables}
+# Why Upwork refuses the saved login, or None while it works.
+_login_problem: str | None = None
+_renewal_failed: tuple[str, float] = ("", 0.0)      # (access token, when), so we don't hammer Upwork
+RENEW_AGAIN_AFTER = 600
+
+
+def login_problem() -> str | None:
+    return _login_problem
+
+
+def login_works() -> bool:
+    """There is a saved login and Upwork isn't refusing it."""
+    return has_valid_token() and _login_problem is None
+
+
+def _is_refused(reply) -> bool:
+    """A login Upwork doesn't accept comes back as a bare {"message": "Authentication failed"}.
+    (A missing permission is different: that is listed under "errors".)"""
+    return (isinstance(reply, dict) and "data" not in reply and not reply.get("errors")
+            and bool(re.search(r"authenticat|unauthori[sz]ed|token", str(reply.get("message") or reply.get("error") or ""), re.I)))
+
+
+def _readable(reply) -> dict:
+    """Put whatever Upwork said under "errors", where every caller looks. The SDK ignores the HTTP
+    status, so a refused or rate-limited request would otherwise look like an empty result."""
+    if isinstance(reply, dict) and ("data" in reply or reply.get("errors")):
+        return reply
+    said = (reply.get("message") or reply.get("error_description") or reply.get("error")) if isinstance(reply, dict) else None
+    return {"data": None, "errors": [{"message": str(said or f"Unexpected answer from Upwork: {str(reply)[:150]}")}]}
+
+
+def _renew_login(client: upwork.Client) -> bool:
+    """Upwork refused the login before its time was up: get a new one. True if it is worth asking again."""
+    global _renewal_failed
+    session = getattr(client, "_Client__oauth", None)
+    if session is None:
+        return False
+    refused = (session.token or {}).get("access_token")
+    with _refresh_lock:
+        latest = _load_token()
+        if latest and latest["access_token"] != refused:        # another thread already did it
+            _use_latest_token(client)
+            return True
+        if _renewal_failed[0] == refused and time.time() - _renewal_failed[1] < RENEW_AGAIN_AFTER:
+            return False
+        try:
+            token = session.refresh_token(session.auto_refresh_url, **session.auto_refresh_kwargs)
+            session.token_updater(token)
+            logger.info("Upwork refused the login, so it was renewed.")
+            return True
+        except Exception as exc:
+            logger.error("Upwork refused the login and renewing it failed: %s", exc)
+            _renewal_failed = (refused, time.time())
+            return False
+
+
+def _send(client: upwork.Client, body: dict, save: bool):
     if save and _use_latest_token(client):
         with _refresh_lock:
             _use_latest_token(client)       # it may have been refreshed while we waited
             return graphql.Api(client).execute(body)
     return graphql.Api(client).execute(body)
+
+
+def execute_graphql(client: upwork.Client, query: str, variables: dict, save: bool = True) -> dict:
+    """Execute a GraphQL query and return the parsed response; anything that went wrong is under
+    "errors". Pass save=False for a login that isn't the bot's (yet), so the two are never mixed up."""
+    global _login_problem
+    body = {"query": query, "variables": variables}
+    try:
+        reply = _send(client, body, save)
+        # A refused request was never carried out, so asking again can't send anything twice.
+        if save and _is_refused(reply) and _renew_login(client):
+            reply = _send(client, body, save)
+    except OAuth2Error as exc:              # the login ran out and Upwork won't renew it
+        if save:
+            _login_problem = str(exc)[:200] or "the login couldn't be renewed"
+        raise
+    if save:
+        if _is_refused(reply):
+            _login_problem = _readable(reply)["errors"][0]["message"][:200]
+        elif isinstance(reply, dict) and reply.get("data"):
+            _login_problem = None
+    return _readable(reply)

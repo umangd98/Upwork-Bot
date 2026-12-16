@@ -77,7 +77,7 @@ def required(view):
 @access.get("/signin")
 def signin():
     return render_template("signin.html", password=bool(config.DASHBOARD_PASSWORD),
-                           connected=upwork_client.has_valid_token(), error=request.args.get("error"))
+                           connected=upwork_client.login_works(), error=request.args.get("error"))
 
 
 @access.post("/signin")
@@ -152,7 +152,7 @@ def callback():
         logger.exception("Upwork login failed")
         return redirect(url_for("access.signin", error="upwork_failed"))
 
-    ours, connected = is_our_account(client), upwork_client.has_valid_token()
+    ours, connected = is_our_account(client), upwork_client.login_works()
     if ours is False or (ours is None and connected):
         # Never let another account replace the bot's login, or see the portal.
         return redirect(url_for("access.signin", error="other_account" if ours is False else "cannot_check"))

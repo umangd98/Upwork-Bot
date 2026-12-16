@@ -65,7 +65,7 @@ def _notify() -> bool:
 @api.get("/status")
 @_requires_secret
 def status():
-    if not upwork_client.has_valid_token():
+    if not upwork_client.login_works():
         # The n8n watchdog reads a 404 as "up, but not logged in to Upwork".
         return jsonify({"ok": False, "message": "Not logged in to Upwork"}), 404
     cap = int((_filters().get("apply") or {}).get("daily_cap", 10))

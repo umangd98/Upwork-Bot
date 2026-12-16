@@ -8,6 +8,7 @@
 <div class="tags">{% if r.proposal_status or r.app_status == "applied" %}<span class="tag good">{{ status_labels.get(r.proposal_status, "Sent") }}</span>
 {% elif r.app_status == "failed" %}<span class="tag bad">Sending failed</span>
 {% elif r.app_status == "pending" %}<span class="tag warn">Letter ready</span>
-{% elif r.app_status == "skipped" or r.hidden %}<span class="tag">Skipped</span>{% endif %}
-{% if reasons and not r.app_status and not r.proposal_status %}{% for b in r.blockers %}<span class="tag">{{ b.text }}</span>{% endfor %}{% endif %}</div></div>
+{% elif r.app_status == "skipped" or r.hidden %}<span class="tag">{{ "Skipped by the bot" if r.app_status == "skipped" and r.app_error and not r.hidden else "Skipped by you" }}</span>{% endif %}
+{% if reasons and not r.app_status and not r.proposal_status %}{% for b in r.blockers %}<span class="tag">{{ b.text }}</span>{% endfor %}{% endif %}</div>
+{% if r.app_status == "skipped" and r.app_error and not r.hidden %}<p class="hint">{{ r.app_error }}</p>{% endif %}</div>
 <div class="when">{{ r.published_at | ago }}</div></li>{% endfor %}</ul>{% endmacro %}

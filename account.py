@@ -19,7 +19,7 @@ from upwork_client import execute_graphql, get_client
 logger = logging.getLogger(__name__)
 
 PAGE = applied_jobs.SAFE_PAGE
-MAX_PAGES = 4       # per status, so at most 100 proposals each
+MAX_PAGES = 8       # per status, so at most 200 proposals each
 HISTORY_PAGES = 12  # of the Connects history
 # Vendor-proposal status -> what it means for us
 STATUS_LABELS = {
@@ -61,8 +61,9 @@ def _data(result: dict, field: str) -> dict:
     """The field's data, or an error with Upwork's own words."""
     data = ((result or {}).get("data") or {}).get(field)
     if data is None:
-        errors = "; ".join(str(e.get("message", e)) for e in (result or {}).get("errors") or [])
-        raise RuntimeError(errors[:300] or "Upwork sent an empty answer.")
+        errors = "; ".join(str(e.get("message") or e) for e in (result or {}).get("errors") or [])
+        logger.warning("No %s from Upwork: %s", field, str(result)[:500])
+        raise RuntimeError(errors[:300] or f"Upwork sent no data ({field}).")
     return data
 
 

@@ -8,6 +8,7 @@
 ("metrics","Profile",url_for("metrics_view"))] %}<a href="{{ link }}"{% if page == key %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
 <form method="post" action="{{ url_for('access.signout') }}"><button class="plain">Sign out</button></form></div></header>
 <main id="main">
+{% if login_problem %}<p class="note bad" role="alert">Upwork stopped accepting the bot's login ("{{ login_problem }}"), so nothing is being searched, updated or sent. <a href="{{ url_for('access.login') }}">Sign in with Upwork again</a></p>{% endif %}
 {% for kind, text in get_flashed_messages(with_categories=true) %}<p class="note {{ 'bad' if kind == 'error' else 'good' }}" role="status">{{ text }}</p>{% endfor %}
 {% block main %}{% endblock %}</main>
 <script>for(const a of document.querySelectorAll("nav [aria-current]"))a.parentElement.scrollLeft=a.offsetLeft-a.parentElement.offsetLeft-40</script></body></html>

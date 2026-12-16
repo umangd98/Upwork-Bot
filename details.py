@@ -7,6 +7,7 @@ loads them once and keeps them; "Refresh" asks again.
 
 import logging
 import re
+import time
 
 import config
 import db
@@ -15,27 +16,32 @@ from upwork_client import execute_graphql, get_client
 
 logger = logging.getLogger(__name__)
 
-_QUERY = """
-query JobDetails($id: ID!) {
-  marketplaceJobPosting(id: $id) {
+_CORE = """
     id
     workFlowState { status }
     content { title description }
-    classification { category { preferredLabel } subCategory { preferredLabel } skills { preferredLabel } }
-    activityStat {
-      applicationsBidStats { avgRateBid { rawValue } minRateBid { rawValue } maxRateBid { rawValue } }
-      jobActivity { lastClientActivity invitesSent totalInvitedToInterview totalHired totalOffered }
-    }
     contractTerms {
       contractType experienceLevel personsToHire
       fixedPriceContractTerms { amount { rawValue } }
       hourlyContractTerms { engagementType hourlyBudgetType hourlyBudgetMin hourlyBudgetMax }
-    }
-    contractorSelection { proposalRequirement { screeningQuestions { question sequenceNumber } } }
-    clientCompanyPublic { country { name } city timezone }
-  }
+    }"""
+# Nice to have. Upwork refuses a whole request over one field the app key may not read, so each
+# of these can be left out.
+_EXTRAS = {
+    "skills": "classification { skills { preferredLabel } }",
+    "activity": """activityStat {
+      applicationsBidStats { avgRateBid { rawValue } minRateBid { rawValue } maxRateBid { rawValue } }
+      jobActivity { lastClientActivity invitesSent totalInvitedToInterview totalHired totalOffered }
+    }""",
+    "questions": "contractorSelection { proposalRequirement { screeningQuestions { question sequenceNumber } } }",
+    "client": "clientCompanyPublic { country { name } city timezone }",
 }
-"""
+ASK_AGAIN_AFTER = 3600
+_refused: dict[str, float] = {}     # extra -> when Upwork refused it
+
+
+class _NoPermission(RuntimeError):
+    pass
 
 
 def _money(obj) -> float | None:
@@ -45,14 +51,33 @@ def _money(obj) -> float | None:
         return None
 
 
-def fetch(job_id: str) -> dict:
-    """The raw posting. Raises RuntimeError with Upwork's message if there is none."""
-    result = execute_graphql(get_client(config.UPWORK_AGENCY_ORG_ID or None), _QUERY, {"id": str(job_id)})
+def _ask(client, job_id: str, parts: list[str]) -> dict:
+    query = ("query JobDetails($id: ID!) { marketplaceJobPosting(id: $id) {" + "\n    ".join(parts) + "\n} }")
+    result = execute_graphql(client, query, {"id": str(job_id)})
     posting = ((result or {}).get("data") or {}).get("marketplaceJobPosting")
     if not posting:
         errors = "; ".join(str(e.get("message", e)) for e in (result or {}).get("errors") or [])
-        raise RuntimeError(errors[:300] or "Upwork doesn't show this job (it may be private or removed).")
+        kind = _NoPermission if "permissions/scopes" in errors else RuntimeError
+        raise kind(errors[:300] or "Upwork doesn't show this job (it may be private or removed).")
     return posting
+
+
+def fetch(job_id: str) -> dict:
+    """The raw posting, without the extras our app key may not read ("no_access" names them).
+    Raises RuntimeError with Upwork's message if there is none."""
+    client = get_client(config.UPWORK_AGENCY_ORG_ID or None)
+    wanted = [name for name in _EXTRAS if time.time() - _refused.get(name, 0) > ASK_AGAIN_AFTER]
+    try:
+        posting = _ask(client, job_id, [_CORE] + [_EXTRAS[name] for name in wanted])
+    except _NoPermission:
+        posting = _ask(client, job_id, [_CORE])
+        for name in wanted:         # find out which one it was
+            try:
+                posting.update(_ask(client, job_id, ["id", _EXTRAS[name]]))
+            except _NoPermission as exc:
+                logger.warning("Upwork's app key can't read a job's %s: %s", name, exc)
+                _refused[name] = time.time()
+    return {**posting, "no_access": sorted(n for n in _EXTRAS if n in _refused and time.time() - _refused[n] <= ASK_AGAIN_AFTER)}
 
 
 def summary(posting: dict) -> dict:
@@ -68,7 +93,7 @@ def summary(posting: dict) -> dict:
         "hired": activity.get("totalHired"), "offered": activity.get("totalOffered"),
         "last_activity": db.utc_iso(activity.get("lastClientActivity")),
         "to_hire": terms.get("personsToHire"),
-        "category": ((posting.get("classification") or {}).get("subCategory") or {}).get("preferredLabel"),
+        "no_access": posting.get("no_access") or [],
         "questions": screening.parse({"data": {"marketplaceJobPosting": posting}}),
     }
 

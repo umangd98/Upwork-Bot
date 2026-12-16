@@ -606,7 +606,7 @@ def save_proposals(rows: list[dict]) -> None:
         conn.close()
 
 
-def list_proposals(limit: int = 200) -> list[dict]:
+def list_proposals(limit: int = 2000) -> list[dict]:
     return _rows("SELECT * FROM proposals ORDER BY sent_at DESC LIMIT ?", (limit,))
 
 
