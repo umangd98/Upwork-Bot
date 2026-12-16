@@ -53,6 +53,31 @@ def choose_mode(job: dict, cfg: dict) -> str:
     return "approval"  # no budget information: ask first
 
 
+def auto_apply_on(filters: dict) -> bool:
+    """The portal's switch; until it is used, the AUTO_APPLY_ENABLED environment variable."""
+    chosen = ((filters.get("apply") or {}).get("auto") or {}).get("enabled")
+    return config.AUTO_APPLY_ENABLED if chosen is None else bool(chosen)
+
+
+def auto_apply_blockers(job: dict, filters: dict) -> list[str]:
+    """Why a matching job should still wait for you. These rules come on top of the filters."""
+    rules = (filters.get("apply") or {}).get("auto") or {}
+    client, out = job.get("client") or {}, []
+    score, applicants = job.get("fit_score"), job.get("totalApplicants")
+    spent = _amount(client.get("totalSpent")) or 0
+    if score is not None and score < float(rules.get("min_score") or 0):
+        out.append(f"Fit score {score} is under {rules['min_score']:g}.")
+    if rules.get("max_applicants") and applicants is not None and applicants > rules["max_applicants"]:
+        out.append(f"{applicants} people have applied already, more than {rules['max_applicants']:g}.")
+    if spent < float(rules.get("min_client_spend") or 0):
+        out.append(f"The client has spent ${spent:,.0f}, under ${rules['min_client_spend']:,.0f}.")
+    balance = (db.get_setting("connects") or {}).get("balance")
+    if rules.get("keep_connects") and (balance is None or balance < rules["keep_connects"]):
+        out.append("The Connects balance is unknown." if balance is None else
+                   f"Only {balance} Connects are left, under the {rules['keep_connects']:g} you keep back.")
+    return out
+
+
 def choose_bid(job: dict, cfg: dict) -> float:
     fixed = scoring.fixed_budget(job)
     if fixed is not None:
@@ -307,6 +332,8 @@ def process_job(job: dict, filters: dict) -> bool:
 
     mode = choose_mode(job, cfg)
     notes = list(draft.get("notes") or [])
+    if mode == "auto" and auto_apply_on(filters):
+        notes += auto_apply_blockers(job, filters)
     if similar:   # a title match may be a repost of something we applied to
         notes.insert(0, f"Possible repost: you already applied to a job titled '{similar['title']}' "
                         f"(id {similar['job_id']}). Check before applying.")
@@ -331,11 +358,26 @@ def process_job(job: dict, filters: dict) -> bool:
         _emit("needs_approval", app, filters)
     elif db.applications_in_window(24) >= cap:
         _emit("cap_reached", app, filters)
-    elif not config.AUTO_APPLY_ENABLED:
+    elif not auto_apply_on(filters):
         _emit("dry_run", app, filters)
     else:
         apply_application(job_id, filters)
     return True
+
+
+def draft_on_request(job: dict, filters: dict) -> None:
+    """Write a letter because you asked for it in the portal, also for a job the filters or the
+    scope check turned down. It always waits for your approval. Raises if drafting fails."""
+    job["screening_questions"] = screening.fetch(job["id"]) or []
+    draft = cover_letter.draft(job, filters)
+    notes = list(draft.get("notes") or [])
+    if not draft["apply"]:
+        notes.insert(0, f"The bot would have skipped this one: {draft.get('skip_reason') or 'not a good fit'}.")
+    similar = applied_jobs.similar_applied(job.get("title"))
+    if similar:
+        notes.insert(0, f"You already applied to a job titled '{similar['title']}'. Check that this isn't a repost.")
+    db.save_draft(job, draft["cover_letter"], choose_bid(job, filters.get("apply") or {}),
+                  draft.get("answers") or [], " ".join(notes) or None)
 
 
 def process_jobs(jobs: list[dict], filters: dict) -> set[str]:

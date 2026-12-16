@@ -7,6 +7,8 @@ Handles token loading, persistence, and automatic refresh.
 import json
 import logging
 import os
+import threading
+import time
 
 # Allow OAuth2 over plain HTTP (needed for localhost development)
 os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
@@ -15,26 +17,30 @@ import upwork
 from upwork.routers import graphql
 
 import config
+import db
 
 logger = logging.getLogger(__name__)
 
 
 def _load_token() -> dict | None:
-    """Load saved OAuth2 token from disk, or return None."""
-    if not os.path.exists(config.TOKEN_FILE):
-        return None
-    try:
-        with open(config.TOKEN_FILE, "r") as f:
-            token = json.load(f)
-        if "access_token" in token and "refresh_token" in token:
-            return token
-    except (json.JSONDecodeError, KeyError):
-        pass
-    return None
+    """Load the saved OAuth2 token (database if it outlives deploys, else a file), or None."""
+    token = None
+    if db.is_persistent():
+        token = db.get_setting("upwork_token")
+    elif os.path.exists(config.TOKEN_FILE):
+        try:
+            with open(config.TOKEN_FILE, "r") as f:
+                token = json.load(f)
+        except json.JSONDecodeError:
+            pass
+    return token if token and "access_token" in token and "refresh_token" in token else None
 
 
 def save_token(token: dict) -> None:
-    """Persist an OAuth2 token dict to disk."""
+    """Persist an OAuth2 token dict."""
+    if db.is_persistent():
+        db.set_setting("upwork_token", dict(token))
+        return
     os.makedirs(os.path.dirname(config.TOKEN_FILE), exist_ok=True)
     with open(config.TOKEN_FILE, "w") as f:
         json.dump(token, f, indent=2)
@@ -42,7 +48,7 @@ def save_token(token: dict) -> None:
 
 
 def has_valid_token() -> bool:
-    """Return True if a saved token file exists with the required fields."""
+    """Return True if a saved token exists with the required fields."""
     return _load_token() is not None
 
 
@@ -103,15 +109,28 @@ def get_client(org_uid: str | None = None) -> upwork.Client:
     return client
 
 
-def execute_graphql(client: upwork.Client, query: str, variables: dict) -> dict:
-    """Execute a GraphQL query and return the parsed response."""
-    gql = graphql.Api(client)
-    result = gql.execute({"query": query, "variables": variables})
-    # Persist token in case it was silently refreshed during the call
-    try:
-        current_token = client.get_actual_config().token
-        if current_token:
-            save_token(current_token)
-    except Exception:
-        pass
-    return result
+# Upwork's refresh token works once, so two threads must never refresh at the same time.
+_refresh_lock = threading.Lock()
+
+
+def _use_latest_token(client: upwork.Client) -> bool:
+    """Take over a login another thread refreshed. True if it is about to expire."""
+    session = getattr(client, "_Client__oauth", None)
+    latest = _load_token()
+    if session is None or latest is None:
+        return False
+    if latest["access_token"] != (session.token or {}).get("access_token"):
+        session.token = latest
+        client.config.token = latest
+    return float(latest.get("expires_at") or 0) < time.time() + 60
+
+
+def execute_graphql(client: upwork.Client, query: str, variables: dict, save: bool = True) -> dict:
+    """Execute a GraphQL query and return the parsed response. Pass save=False for a login that
+    isn't the bot's (yet), so the two are never mixed up."""
+    body = {"query": query, "variables": variables}
+    if save and _use_latest_token(client):
+        with _refresh_lock:
+            _use_latest_token(client)       # it may have been refreshed while we waited
+            return graphql.Api(client).execute(body)
+    return graphql.Api(client).execute(body)

@@ -1,0 +1,13 @@
+{% macro job_list(rows, reasons=true) %}<ul class="jobs">{% for r in rows %}<li>
+<div class="fit" title="Fit score out of 100">{{ r.score if r.score is not none else "?" }}<small>fit</small></div>
+<div><a class="title" href="{{ url_for('portal.job', job_id=r.job_id) }}">{{ r.title }}</a>
+<div class="facts"><b>{{ r.pay }}</b><span>{{ r.country }}</span>
+{% if r.client.known %}<span>{% if r.client.new %}New client{% else %}{{ r.client.spent | dollars }} spent{% endif %}</span>
+{% if r.client.rating and r.client.reviews %}<span>Rated {{ "%.1f" | format(r.client.rating) }}</span>{% endif %}{% endif %}
+{% if r.applicants is not none %}<span>{{ r.applicants }} applied</span>{% endif %}</div>
+<div class="tags">{% if r.proposal_status or r.app_status == "applied" %}<span class="tag good">{{ status_labels.get(r.proposal_status, "Sent") }}</span>
+{% elif r.app_status == "failed" %}<span class="tag bad">Sending failed</span>
+{% elif r.app_status == "pending" %}<span class="tag warn">Letter ready</span>
+{% elif r.app_status == "skipped" or r.hidden %}<span class="tag">Skipped</span>{% endif %}
+{% if reasons and not r.app_status and not r.proposal_status %}{% for b in r.blockers %}<span class="tag">{{ b.text }}</span>{% endfor %}{% endif %}</div></div>
+<div class="when">{{ r.published_at | ago }}</div></li>{% endfor %}</ul>{% endmacro %}

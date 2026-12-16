@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}Connects{% endblock %}{% block main %}
+<div class="head"><h1>Connects</h1><form method="post" action="{{ url_for('portal.sync') }}"><input type="hidden" name="what" value="connects"><button>Update from Upwork</button></form></div>
+{% if data.error %}<p class="note bad">Upwork refused the lookup: {{ data.error }}</p><p>The bot's Upwork app needs the permission "Ad Credits and Connects Information, Read-Only Access". You can turn it on for the app at <a href="https://www.upwork.com/developer/keys" target="_blank" rel="noopener noreferrer">upwork.com/developer/keys</a>, then sign in with Upwork again.</p>{% endif %}
+{% if data.balance is defined and data.balance is not none %}<div class="stats"><div><div class="label">Connects left</div><div class="figure">{{ "{:,}".format(data.balance) }}</div><div class="label">Updated {{ data.checked_at | ago }}</div></div>
+{% if data.free is not none and data.paid is not none %}<div><div class="label">From your plan</div><div class="figure">{{ data.free }}</div></div><div><div class="label">Bought</div><div class="figure">{{ data.paid }}</div></div>{% endif %}
+<div><div class="label">Spent, 30 days</div><div class="figure">{{ spent }}</div></div></div>{% endif %}
+{% if data.history_error %}<p class="note warn">The history couldn't be loaded: {{ data.history_error }}</p>{% endif %}
+{% if data.history %}<h2>Last 30 days</h2><div class="scroll"><table class="grid"><thead><tr><th scope="col">What for</th><th scope="col" class="num">Connects</th><th scope="col">When</th></tr></thead><tbody>
+{% for h in data.history %}<tr><td>{{ h.title or h.reason or "Unknown" }}{% if h.title and h.reason %}<div class="hint">{{ h.reason }}</div>{% endif %}</td><td class="num">{{ "-" if h.type == "DEBIT" else "+" }}{{ "%g" | format((h.amount or 0) | abs) }}</td><td class="nowrap">{{ h.at | ago }}</td></tr>{% endfor %}</tbody></table></div>
+{% elif not data.error and not data.history_error %}<p class="empty">No history yet. Press "Update from Upwork".</p>{% endif %}{% endblock %}

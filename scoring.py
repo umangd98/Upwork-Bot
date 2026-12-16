@@ -16,17 +16,20 @@ _DEFAULTS: dict[str, Any] = {
         "automation", "llm", "claude", "openai", "api integration",
         "go high level", "ghl", "ai app", "ai saas", "ai platform", "ai engineer", "ai developer",
         "directory", "dashboard", "dashboards",
+        "ai", "voice agent", "chatbot", "rag", "mcp", "crm", "hubspot", "airtable", "supabase", "whatsapp",
+        "saas", "full stack", "full-stack", "next.js", "web app", "web application", "internal tool", "internal tools",
     ],
     "avoid_terms": [
         "virtual assistant", "executive assistant", "data entry", "cold call",
         "appointment setter", "sdr", "social media manager", "graphic design",
         "wordpress", "wix", "shopify theme",
-        "active directory", "power bi", "tableau",
+        "active directory", "power bi", "tableau", "vmware", "email marketing", "video editing",
         "tutor", "tutoring", "mentor", "coaching", "teach me", "trainer",
     ],
     "min_fixed_budget": 800,
     "min_hourly": 35,
     "max_applicants": 20,
+    "crowded_penalty": 10,
     "budget_tiers": [
         {"up_to": 1500, "weeks": 1},
         {"up_to": 2000, "weeks": 2},
@@ -43,6 +46,19 @@ def fixed_budget(job: dict) -> float | None:
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+def hourly_range(job: dict) -> tuple[float | None, float | None]:
+    """(min, max) per hour; None where nothing is given. Upwork may send 0 for "not given"."""
+    return _amount(job.get("hourlyBudgetMin")) or None, _amount(job.get("hourlyBudgetMax")) or None
+
+
+def rate_unstated(job: dict) -> bool:
+    """An hourly job whose client didn't set a rate: none is shown, or only the range Upwork
+    suggests by default (hourlyBudgetType DEFAULT), which says little about what they'd pay."""
+    if fixed_budget(job) is not None:
+        return False
+    return hourly_range(job) == (None, None) or job.get("hourlyBudgetType") in ("DEFAULT", "NOT_PROVIDED")
 
 
 def weeks_for_budget(budget: float, cfg: dict | None = None) -> float | None:
@@ -63,7 +79,7 @@ def is_credible_new_client(job: dict, cfg: dict | None = None) -> bool:
     if not bet.get("enabled"):
         return False
     fixed = fixed_budget(job)
-    hmin, hmax = _amount(job.get("hourlyBudgetMin")), _amount(job.get("hourlyBudgetMax"))
+    hmin, hmax = hourly_range(job)
     hourly_top = hmax if hmax is not None else hmin
     if fixed is not None and fixed >= bet.get("min_fixed_budget", 1000):
         return True
@@ -116,12 +132,15 @@ def score_job(job: dict, cfg: dict | None = None) -> tuple[int, list[str]]:
 
     # Budget (max 20)
     fixed = fixed_budget(job)
-    hmin, hmax = _amount(job.get("hourlyBudgetMin")), _amount(job.get("hourlyBudgetMax"))
+    hmin, hmax = hourly_range(job)
     if hmin is not None or hmax is not None:
         top = hmax if hmax is not None else hmin
         if top >= c["min_hourly"]:
             score += 20
             why.append("hourly budget ok +20")
+        elif c.get("ignore_default_rate") and rate_unstated(job):
+            score += 10
+            why.append("rate not set by the client +10")
         else:
             score -= 20
             why.append(f"hourly cap ${top:g} below floor -20")
@@ -132,6 +151,9 @@ def score_job(job: dict, cfg: dict | None = None) -> tuple[int, list[str]]:
         else:
             score -= 20
             why.append(f"fixed ${fixed:g} below floor -20")
+    elif c.get("ignore_default_rate"):
+        score += 10
+        why.append("no rate given +10")
 
     # Client quality (max 20)
     client = job.get("client") or {}
@@ -151,6 +173,8 @@ def score_job(job: dict, cfg: dict | None = None) -> tuple[int, list[str]]:
         if applicants <= c["max_applicants"] // 2:
             score += 10; why.append("low competition +10")
         elif applicants > c["max_applicants"]:
-            score -= 10; why.append("crowded -10")
+            penalty = int(c["crowded_penalty"])
+            if penalty:
+                score -= penalty; why.append(f"crowded -{penalty}")
 
     return max(0, min(100, score)), why

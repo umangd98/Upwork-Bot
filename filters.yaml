@@ -1,5 +1,6 @@
 # -------------------------------------------------------------------
 # Upwork Job Scraper — Filter Configuration
+# These are the starting values; changes made under "Rules" in the portal win over them.
 # -------------------------------------------------------------------
 # API-SIDE FILTERS (sent directly in the GraphQL query)
 # -------------------------------------------------------------------
@@ -9,7 +10,7 @@ poll_minutes: 10
 
 # Free-text keyword search (Lucene partial syntax supported)
 # Examples: "python web scraping", "react OR vue", "machine learning"
-keywords: "n8n OR \"make.com\" OR zapier OR \"AI agent\" OR \"AI agents\" OR \"AI automation\" OR \"workflow automation\" OR GoHighLevel OR \"LLM\" OR \"Claude\" OR \"OpenAI\" OR \"Go High Level\" OR HighLevel OR GHL OR \"AI app\" OR \"AI SaaS\" OR \"AI platform\" OR \"AI engineer\" OR \"AI developer\" OR dashboard OR \"directory site\" OR \"directory website\" OR \"directory platform\" OR \"business directory\" OR \"online directory\""
+keywords: 'n8n OR "make.com" OR zapier OR AI OR LLM OR Claude OR OpenAI OR chatbot OR RAG OR MCP OR "workflow automation" OR "process automation" OR GoHighLevel OR "Go High Level" OR HighLevel OR GHL OR HubSpot OR Airtable OR dashboard OR SaaS OR "web app" OR "full stack" OR "full-stack" OR "Next.js" OR Supabase OR "directory site" OR "directory website" OR "directory platform" OR "business directory" OR "online directory"'
 
 # Skills — canonical slug names, OR logic (job matches if ANY skill present)
 # Use lookup_skills.py to discover the correct slugs
@@ -29,9 +30,11 @@ job_type: ""
 budget_min: 800
 budget_max: null
 
-# Hourly rate range (dollars/hour)
-hourly_rate_min: 40
+# Hourly rate range (dollars/hour), compared with the top of the client's range
+hourly_rate_min: 35
 hourly_rate_max: null
+# Keep hourly jobs whose client set no rate, or left Upwork's suggested range in place
+allow_unstated_rate: true
 
 # Only show jobs from clients with verified payment method
 verified_payment_only: true
@@ -44,10 +47,35 @@ locations:
   - United Kingdom
   - Canada
   - Australia
+  - New Zealand
+  - Ireland
   - United Arab Emirates
+  - Saudi Arabia
+  - Qatar
+  - Israel
+  - Singapore
+  - Hong Kong
+  - Germany
+  - Austria
+  - Switzerland
+  - Netherlands
+  - Belgium
+  - Luxembourg
+  - France
+  - Spain
+  - Portugal
+  - Italy
+  - Denmark
+  - Sweden
+  - Norway
+  - Finland
+  - Iceland
+  - Cyprus
+  - Malta
+  - Estonia
 
 # Only show jobs posted within the last N days (1-30)
-days_posted: 3
+days_posted: 5
 
 # -------------------------------------------------------------------
 # POST-FILTERS (applied in Python after fetching results)
@@ -55,26 +83,27 @@ days_posted: 3
 
 # Minimum hire rate: client.totalHires / client.totalPostedJobs
 # 0.0 = no filter, 0.5 = at least 50% of posted jobs led to a hire
-min_hire_rate: 0.4
+min_hire_rate: 0.25
 
 # Minimum total amount the client has spent on Upwork (dollars)
-min_total_spend: 1000
+min_total_spend: 500
 
 # Minimum number of reviews the client has received
-min_reviews: 1
+min_reviews: 0
 
-# Minimum average feedback/rating (0.0 – 5.0)
-min_rating: 4.2
+# Minimum average feedback/rating (0.0 – 5.0). Clients without reviews aren't judged by it.
+min_rating: 4.0
 
 # -------------------------------------------------------------------
 # FIT SCORING (scoring.py) — 0-100 score vs. your profile
 # -------------------------------------------------------------------
 # Jobs scoring below min_score are dropped before notifying. 0 = off.
 scoring:
-  min_score: 50
+  min_score: 45
   min_fixed_budget: 800
-  min_hourly: 40
+  min_hourly: 35
   max_applicants: 20
+  crowded_penalty: 0          # points lost above max_applicants; nearly every job gets 50+
   # Budget -> weeks we can deliver in. We only bid when the job's scope fits
   # the tier for its budget (higher budget = more time). Sorted ascending.
   budget_tiers:
@@ -92,7 +121,6 @@ scoring:
     min_fixed_budget: 1000
     min_hourly: 40
     min_description_chars: 800
-  daily_apply_cap: 10
 
 # -------------------------------------------------------------------
 # AUTO-APPLY (apply.py / pipeline.py)
@@ -102,9 +130,15 @@ apply:
   heartbeat_hours: 6          # Slack "bot is running" summary every N hours (0 = off)
   error_alert_hours: 2        # at most one poll-failure alert per N hours
   max_per_cycle: 4            # max new jobs drafted per 10-min poll (limits API spend and Slack flood)
+  max_drafts_per_day: 25      # letters written in any rolling 24 hours; more matches wait in the portal
   auto_below_budget: 3000     # fixed jobs under this apply automatically
                               # (3,000 and above wait for your Slack approval)
   hourly_bid: 40              # $/hr we bid on hourly jobs
+  auto:                       # extra limits for sending without asking (switch it on in the portal)
+    min_score: 70
+    max_applicants: 0         # 0 = no limit
+    min_client_spend: 1000
+    keep_connects: 100        # stop when fewer Connects are left
   milestone_split: [50, 50]   # fixed jobs: % per milestone
 
 # -------------------------------------------------------------------

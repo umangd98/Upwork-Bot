@@ -2,8 +2,8 @@
 """
 entrypoint.py — Main entry point for the Upwork Job Scraper Bot.
 
-• If no saved tokens exist → starts the auth server (Flask or CLI).
-• Once tokens are available → starts the polling scheduler.
+The portal always runs. The polling scheduler starts with it, or right after the first
+login if the bot isn't connected to Upwork yet.
 """
 
 import argparse
@@ -29,7 +29,7 @@ def main() -> None:
     parser.add_argument(
         "--cli",
         action="store_true",
-        help="Use CLI-based OAuth2 flow instead of the Flask callback server.",
+        help="Connect to Upwork from the terminal instead of the browser.",
     )
     parser.add_argument(
         "--auth-only",
@@ -46,23 +46,12 @@ def main() -> None:
         )
         sys.exit(1)
 
-    # ── Step 1: Authenticate if needed ──
-    if not has_valid_token():
-        logger.info("No valid tokens found — starting authentication.")
-        if args.cli:
-            from auth_server import run_cli_auth
-            run_cli_auth()
-        else:
-            from auth_server import run_flask_auth_server
-            run_flask_auth_server()
-
-        # Re-check after auth flow completes
-        if not has_valid_token():
-            logger.error("Authentication did not produce valid tokens. Exiting.")
-            sys.exit(1)
-
+    # ── Step 1: Connect from the terminal, if asked to ──
+    if args.cli and not has_valid_token():
+        from auth_server import run_cli_auth
+        run_cli_auth()
     if args.auth_only:
-        logger.info("--auth-only: tokens are saved. Exiting.")
+        logger.info("--auth-only: %s", "tokens are saved." if has_valid_token() else "use it together with --cli.")
         return
 
     # ── Step 2: Validate webhook ──
@@ -80,12 +69,14 @@ def main() -> None:
     import looms
     logger.info("Looms ready for proposals: %d.", len(looms.available(config.load_filters())))
 
-    # ── Step 3: Start scheduler (background) + dashboard (main thread) ──
-    logger.info("Tokens OK. Starting scheduler and dashboard.")
-    from scheduler import start_scheduler
+    # ── Step 3: Start the scheduler (background) and the portal (main thread) ──
     from dashboard import run_dashboard
-    start_scheduler()   # non-blocking; runs in daemon threads
-    run_dashboard()     # blocks main thread; serves HTTP on AUTH_SERVER_PORT
+    if has_valid_token():
+        from scheduler import start_scheduler
+        start_scheduler()   # non-blocking; runs in daemon threads
+    else:
+        logger.info("Not connected to Upwork yet. Open /login; the scheduler starts right after.")
+    run_dashboard()         # blocks the main thread
 
 
 if __name__ == "__main__":

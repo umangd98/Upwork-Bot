@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% block title %}{{ row.title }}{% endblock %}{% block main %}
+{% set sent = row.proposal_status or (app and app.status in ("applied", "applying", "queued", "submitting")) %}
+<div class="head"><h1>{{ row.title }}</h1><div class="actions">
+{% if row.job.job_url %}<a class="button" href="{{ row.job.job_url }}" target="_blank" rel="noopener noreferrer">Open on Upwork</a>{% endif %}
+<form method="post" action="{{ url_for('portal.refresh_job', job_id=row.job_id) }}"><button>Refresh</button></form>
+{% if not sent %}{% if row.hidden or (app and app.status == "skipped") %}<form method="post" action="{{ url_for('portal.restore', job_id=row.job_id) }}"><button>Bring back</button></form>
+{% else %}<form method="post" action="{{ url_for('portal.skip', job_id=row.job_id) }}"><input type="hidden" name="back" value="{{ 'review' if app else ('matches' if row.matched else 'filtered') }}"><button>Skip</button></form>{% endif %}{% endif %}</div></div>
+<div class="facts"><b>{{ row.pay }}</b><span>{{ row.country }}</span><span>Posted {{ row.published_at | ago }}</span>{% if row.applicants is not none %}<span>{{ row.applicants }} applied</span>{% endif %}<span>Fit score {{ row.score }}</span></div>
+{% if row.details and row.details.status and row.details.status != "ACTIVE" %}<p class="note bad" style="margin-top:1rem">Upwork says this job is {{ row.details.status | lower | replace("_", " ") }}.</p>{% endif %}
+<div class="split"><div>
+
+{% if sent %}<section class="card"><h2>Your proposal</h2>
+{% for p in proposals %}<p><span class="tag good">{{ status_labels.get(p.status, p.status) }}</span> {{ p.sent_at | ago }}{% if p.rate %}, at {{ p.rate | dollars }}{% endif %}. {% if p.viewed is not none %}{{ "The client has opened it." if p.viewed else "The client hasn't opened it yet." }}{% endif %}</p>
+{% else %}<p>{{ {"applied": "Sent", "applying": "Being sent now", "queued": "Waiting to be sent", "submitting": "Being sent now"}[app.status] }}, at {{ app.bid | dollars }}.</p>{% endfor %}
+{% set text = (app.letter if app and app.letter else none) or (proposals[0].letter if proposals else none) %}{% if text %}<div class="desc">{{ text }}</div>{% else %}<p class="muted">Upwork didn't share the letter.</p>{% endif %}
+{% for a in answers %}<h2 style="margin-top:1rem">{{ a.question }}</h2><div class="desc">{{ a.answer }}</div>{% endfor %}</section>
+
+{% elif drafting %}<section class="card" aria-live="polite"><h2>Writing your letter</h2><p class="muted">This takes up to a minute. The page updates by itself.</p></section>
+<script>const t=setInterval(async()=>{try{const r=await fetch("{{ url_for('portal.drafting', job_id=row.job_id) }}");if(!(await r.json()).drafting){clearInterval(t);location.reload()}}catch(e){}},3000)</script>
+
+{% elif editable %}<section class="card"><h2>Proposal</h2>
+{% if note %}<p class="note warn">{{ note }}</p>{% endif %}
+{% if missing %}<div class="note warn">Needs your answer before it can be sent:<ul>{% for m in missing %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="{{ url_for('portal.letter', job_id=row.job_id) }}" id="proposal">
+<div class="field"><label for="letter">Cover letter</label><textarea id="letter" name="letter" rows="15" maxlength="{{ max_letter }}">{{ app.letter }}</textarea><p class="hint"><span id="count">{{ app.letter | length }}</span> characters</p></div>
+{% for a in answers %}<div class="field"><label for="a{{ loop.index0 }}">{{ a.question }}</label><textarea id="a{{ loop.index0 }}" name="answer_{{ loop.index0 }}" rows="4">{{ a.answer }}</textarea>{% if a.needs %}<p class="hint">Missing: {{ a.needs }}</p>{% endif %}</div>{% endfor %}
+<div class="field"><label for="bid">Your bid</label><span class="unit">$ <input id="bid" name="bid" inputmode="decimal" value="{{ '%g' | format(app.bid or 0) if (app.bid or 0) < 100000 else app.bid }}"> {{ "in total" if row.job.amount and row.job.amount.rawValue | float > 0 else "per hour" }}</span></div>
+<div class="actions"><button class="go" name="action" value="apply" id="send">Approve and send</button><button name="action" value="save">Save</button></div>
+<dialog id="sure"><h2>Send this proposal?</h2><p>It goes to the client at $<span id="surebid"></span> and spends Connects. You can't take the Connects back.</p>
+<div class="actions"><button class="go" name="action" value="apply">Send proposal</button><button type="button" id="no">Not yet</button></div></dialog></form>
+<form method="post" action="{{ url_for('portal.draft', job_id=row.job_id) }}" style="margin-top:.75rem"><button class="plain">Write a new letter instead</button></form></section>
+<script>const $=i=>document.getElementById(i);$("letter").addEventListener("input",()=>$("count").textContent=$("letter").value.length);
+$("send").addEventListener("click",e=>{e.preventDefault();$("surebid").textContent=$("bid").value;$("sure").showModal()});$("no").addEventListener("click",()=>$("sure").close());</script>
+
+{% else %}<section class="card"><h2>Proposal</h2>
+{% if draft_error %}<p class="note bad">The letter couldn't be written: {{ draft_error }}</p>{% endif %}
+{% if app and app.status == "skipped" and app.error %}<p class="muted">Skipped: {{ app.error }}</p>{% endif %}
+<p>There's no letter for this job yet.</p><form method="post" action="{{ url_for('portal.draft', job_id=row.job_id) }}"><button class="go">Write a letter</button></form><p class="hint">Nothing is sent until you approve it.</p></section>{% endif %}
+
+<section class="card"><h2>Job description</h2><div class="desc">{{ row.job.description }}</div>
+{% if row.skills %}<div class="tags" style="margin-top:1rem">{% for s in row.skills %}<span class="tag">{{ s }}</span>{% endfor %}</div>{% endif %}</section>
+{% if row.details and row.details.questions %}<section class="card"><h2>Questions the client asks</h2><ol style="margin:0;padding-left:1.2rem">{% for q in row.details.questions %}<li>{{ q }}</li>{% endfor %}</ol></section>{% endif %}
+</div>
+<aside>
+<section class="card"><h2>{{ "Why it was filtered out" if row.blockers else "Passes your rules" }}</h2>
+{% if row.blockers %}<ul style="margin:0;padding-left:1.2rem">{% for b in row.blockers %}<li>{{ b.text }}</li>{% endfor %}</ul>{% endif %}
+{% if row.job.fit_reasons %}<p class="hint">Fit score: {{ row.job.fit_reasons | join(", ") }}</p>{% endif %}</section>
+<section class="card"><h2>Client</h2>{% if row.client.known %}<dl><dt>Country</dt><dd>{{ row.country }}</dd><dt>Spent</dt><dd>{{ (row.client.spent or 0) | dollars }}</dd>
+<dt>Rating</dt><dd>{% if row.client.reviews %}{{ "%.2f" | format(row.client.rating) }} ({{ row.client.reviews }} reviews){% else %}No reviews yet{% endif %}</dd>
+<dt>Jobs posted</dt><dd>{{ row.client.posted }}</dd><dt>Hires</dt><dd>{{ row.client.hires }}{% if row.client.hire_rate is not none %} ({{ row.client.hire_rate }}%){% endif %}</dd></dl>
+{% else %}<p class="muted">{{ row.country }}. Upwork only shares a client's history for jobs the search finds, so check it on Upwork.</p>{% endif %}</section>
+<section class="card"><h2>Competition</h2>{% set d = row.details %}{% if d %}<dl>
+{% if row.applicants is not none %}<dt>Applied</dt><dd>{{ row.applicants }}</dd>{% endif %}
+{% if d.bid_avg %}<dt>Average bid</dt><dd>{{ d.bid_avg | dollars }}</dd><dt>Lowest</dt><dd>{{ d.bid_min | dollars }}</dd><dt>Highest</dt><dd>{{ d.bid_max | dollars }}</dd>{% endif %}
+{% for name, key in [("Interviewing", "interviewing"), ("Invites sent", "invites"), ("Hired", "hired"), ("Looking for", "to_hire")] %}{% if d[key] is not none %}<dt>{{ name }}</dt><dd>{{ d[key] }}</dd>{% endif %}{% endfor %}
+{% if d.last_activity %}<dt>Client last active</dt><dd>{{ d.last_activity | ago }}</dd>{% endif %}</dl><p class="hint">Updated {{ row.details_at | ago }}. The Connects price is only shown on Upwork.</p>
+{% else %}<p class="muted">{% if detail_error %}Couldn't load this from Upwork: {{ detail_error }}{% else %}Press Refresh to load bids and interviews.{% endif %}</p>{% endif %}</section>
+</aside></div>{% endblock %}

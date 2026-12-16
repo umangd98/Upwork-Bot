@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "_jobs.html" import job_list with context %}{% block title %}Overview{% endblock %}{% block main %}
+<div class="head"><h1>Overview</h1><form method="post" action="{{ url_for('portal.check_now') }}"><button{% if not running %} disabled{% endif %}>Check for jobs now</button></form></div>
+{% if not running %}<p class="note bad">The bot isn't connected to Upwork, so no new jobs are coming in. <a href="{{ url_for('access.login') }}">Connect it</a></p>
+{% elif poll.last_poll_ok == false %}<p class="note bad">The last check failed {{ poll.last_poll_at | ago }}: {{ poll.last_error }}</p>
+{% else %}<p class="muted">{% if poll.last_poll_at %}Last checked Upwork {{ poll.last_poll_at | ago }}.{% else %}First check is running.{% endif %}
+Looks for new jobs every {{ minutes }} minutes. Auto-apply is {{ "on" if auto_on else "off" }}.</p>{% endif %}
+{% if not persistent %}<p class="note warn">Jobs, letters and rule changes are lost each time the bot is updated, because no permanent database is connected yet.</p>{% endif %}
+<div class="stats">
+<a class="stat" href="{{ url_for('portal.jobs', view='review') }}"><div class="label">Letters ready to review</div><div class="figure">{{ counts.review }}</div></a>
+<a class="stat" href="{{ url_for('portal.jobs', view='matches') }}"><div class="label">Other matches</div><div class="figure">{{ counts.matches }}</div></a>
+<a class="stat" href="{{ url_for('portal.applied') }}"><div class="label">Proposals sent, 24 hours</div><div class="figure">{{ sent_day }}</div><div class="label">{{ sent_week }} in 7 days. The bot sent {{ cap_used }} of its {{ cap }} today.</div></a>
+<a class="stat" href="{{ url_for('portal.connects') }}"><div class="label">Connects left</div><div class="figure">{{ "{:,}".format(connects.balance) if connects.balance is not none and connects.balance is defined else "Unknown" }}</div>{% if connects.error %}<div class="label">Upwork refused the lookup</div>{% endif %}</a>
+</div>
+<section class="block"><div class="head"><h2>Ready to review</h2>{% if counts.review > waiting|length %}<a href="{{ url_for('portal.jobs', view='review') }}">All {{ counts.review }}</a>{% endif %}</div>
+{% if waiting %}{{ job_list(waiting) }}{% else %}<p class="empty">No letters are waiting for you.</p>{% endif %}</section>
+<section class="block"><div class="head"><h2>Other matches</h2>{% if counts.matches > matches|length %}<a href="{{ url_for('portal.jobs', view='matches') }}">All {{ counts.matches }}</a>{% endif %}</div>
+{% if matches %}{{ job_list(matches) }}{% else %}<p class="empty">Nothing else matches your rules right now. <a href="{{ url_for('portal.jobs', view='filtered') }}">See what was filtered out</a></p>{% endif %}</section>
+{% endblock %}

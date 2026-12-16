@@ -12,6 +12,7 @@ import tempfile
 from datetime import datetime, timezone, timedelta
 
 import config
+import db
 from upwork_client import execute_graphql, get_client
 
 logger = logging.getLogger(__name__)
@@ -129,7 +130,10 @@ def save_metrics(snapshot: dict) -> None:
         "snapshots": snapshots,
     }
 
-    _atomic_write(config.METRICS_FILE, payload)
+    if db.is_persistent():
+        db.set_setting("profile_metrics", payload)
+    else:
+        _atomic_write(config.METRICS_FILE, payload)
     logger.info(
         "Saved profile metrics snapshot for %s (%d total snapshots).",
         today,
@@ -142,7 +146,9 @@ def save_metrics(snapshot: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def _load_metrics() -> dict:
-    """Load existing metrics JSON; return empty structure if not found."""
+    """Load existing metrics; return empty structure if there are none."""
+    if db.is_persistent():
+        return db.get_setting("profile_metrics") or {"snapshots": []}
     if not os.path.exists(config.METRICS_FILE):
         return {"snapshots": []}
     try:

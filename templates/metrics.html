@@ -1,0 +1,75 @@
+{% extends "base.html" %}{% block title %}Profile{% endblock %}{% block main %}
+<div class="head"><h1>Profile</h1>
+<form method="post" action="{{ url_for('metrics_refresh') }}"><button>Refresh</button></form></div>
+<p class="muted">How Upwork sees your profile. Updated {{ data.last_updated | ago if data.last_updated else "never" }}, and every night.</p>
+<div class="cards">{% if snapshot %}
+    <section class="card">
+      <h2>Earnings</h2>
+      <div class="sgrid">
+        <div><div class="label">Last 360 days</div>
+             <div class="figure">{{ snapshot.totalCharge360 | money }}</div></div>
+        <div><div class="label">Last 365 days (no pending)</div>
+             <div class="figure">{{ snapshot.totalCharge365NoPending | money }}</div></div>
+        <div><div class="label">Last 90 days</div>
+             <div class="figure">{{ snapshot.totalCharge90 | money }}</div></div>
+        <div><div class="label">Last 360 days (no agency)</div>
+             <div class="figure">{{ snapshot.totalCharge360NoAgency | money }}</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Activity</h2>
+      <table class="pairs">
+        <tr><td>Adjusted Score (360d)</td>
+            <td>{% if snapshot.adjustedScore360 is not none %}{{ "%.2f"|format(snapshot.adjustedScore360) }} / 5{% else %}unknown{% endif %}</td></tr>
+        <tr><td>Long-term Clients</td><td>{{ snapshot.longTermClients }}</td></tr>
+        <tr><td>Weeks Eligible (last 16 wks)</td><td>{{ snapshot.weeksEligibleWithin16wks | int }} / 16</td></tr>
+        <tr><td>Top Category (90d)</td><td>{{ snapshot.topLevelJobCategoryApplied90Days or "unknown" }}</td></tr>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Proposals &middot; last 90 days</h2>
+      <table class="pairs">
+        <tr><td>Proposals Sent</td><td>{{ snapshot.proposalsCount90Days }}</td></tr>
+        <tr><td>Median Proposals for Top Category (365d)</td><td>{{ snapshot.medianProposalsForTheTopLevelCategory365 }}</td></tr>
+        <tr><td>Fit Proposals View Ratio</td><td>{{ snapshot.fitProposalsViewRatio90Days | delta }}</td></tr>
+        <tr><td>Hidden Proposals Viewed Ratio</td><td>{{ snapshot.hiddenProposalsViewedRatio90Days | delta }}</td></tr>
+        <tr><td>Total Proposals Viewed Ratio</td><td>{{ snapshot.totalProposalsViewedRatio90Days | delta }}</td></tr>
+        <tr><td>Proposals Interviewed Ratio</td><td>{{ snapshot.proposalInterviewedRation90Days | delta }}</td></tr>
+        <tr><td>Proposals Hired Ratio</td><td>{{ snapshot.proposalsHiredRatio90Days | delta }}</td></tr>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Invites &middot; last 90 days</h2>
+      <table class="pairs">
+        <tr><td>Total Invites</td><td>{{ snapshot.totalInvites90Days }}</td></tr>
+        <tr><td>Invite Responses</td><td>{{ snapshot.totalInviteResponses90Days }}</td></tr>
+        <tr><td>Invite Responses per Day</td><td>{{ snapshot.inviteResponsesPerDay90Days }}</td></tr>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Suspensions</h2>
+      <table class="pairs">
+        <tr><td>All-time</td><td>{{ snapshot.suspensions }}</td></tr>
+        <tr><td>Last 360 days</td><td>{{ snapshot.suspensions360 }}</td></tr>
+        <tr><td>Last 90 days (limited)</td><td>{{ snapshot.suspensions90limited }}</td></tr>
+      </table>
+    </section>
+
+    {% if data.snapshots | length > 1 %}
+    <section class="card">
+      <h2>Snapshot History ({{ data.snapshots | length }} days)</h2>
+      <table class="pairs">
+        <tr><th scope="col">Date</th><th scope="col">Earnings, 360 days</th></tr>
+        {% for s in data.snapshots %}
+        <tr><td>{{ s.date }}</td><td>{{ s.totalCharge360 | money }}</td></tr>
+        {% endfor %}
+      </table>
+    </section>
+    {% endif %}
+
+  {% else %}<p class="empty">No numbers yet. Press Refresh to load them from Upwork.</p>{% endif %}
+</div>{% endblock %}

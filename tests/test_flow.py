@@ -28,11 +28,13 @@ import cover_letter  # noqa: E402
 import db  # noqa: E402
 import pipeline  # noqa: E402
 import screening  # noqa: E402
+import upwork_client  # noqa: E402
 from dashboard import app as flask_app  # noqa: E402
 
 # No test talks to Upwork; jobs have no screening questions unless a test says so.
 screening.get_client = lambda org=None: None
 screening.execute_graphql = lambda *a: {"data": {}}
+upwork_client.has_valid_token = lambda: True      # whatever this machine has saved
 
 FILTERS = {"apply": {"daily_cap": 3, "auto_below_budget": 3000, "hourly_bid": 40,
                      "milestone_split": [50, 50], "max_per_cycle": 20},

@@ -261,6 +261,7 @@ class TestFailuresAndGuards(McpBase):
 
 class TestPollCycle(McpBase):
     def test_full_cycle_dedupes_and_retries_transient_failures(self):
+        import filters
         import scheduler
         jobs = [job("c1", amount=1000), job("c2", amount=4000), job("c3", amount=1200)]
         calls = {"n": 0}
@@ -271,7 +272,7 @@ class TestPollCycle(McpBase):
                 raise RuntimeError("anthropic down")
             return dict(GOOD)
 
-        with mock.patch("filters.search_jobs", return_value=jobs), \
+        with mock.patch("filters.search_all", return_value=[filters.evaluate(j, FILTERS) for j in jobs]), \
              mock.patch("cover_letter.draft", side_effect=flaky_draft), \
              mock.patch("config.load_filters", return_value={**FILTERS}), \
              mock.patch("notifier.notify_jobs", return_value=0), \

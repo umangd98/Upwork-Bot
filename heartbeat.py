@@ -17,9 +17,11 @@ import threading
 import time
 from datetime import datetime, timezone
 
+import access
 import config
 import db
 import events
+import pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -78,11 +80,13 @@ def _cfg(filters: dict) -> dict:
 
 def _base_payload(event: str, filters: dict) -> dict:
     cap = int(_cfg(filters).get("daily_cap", 10))
+    link = access.portal_link()     # in a field n8n already shows, so the workflow needs no change
     return {
         "event": event,
         "at": _iso(time.time()),
         "backend": config.APPLY_BACKEND,
-        "auto_apply": "ON" if config.AUTO_APPLY_ENABLED else "dry-run (nothing is sent)",
+        "auto_apply": ("ON" if pipeline.auto_apply_on(filters) else "off, every proposal waits for you")
+                      + (f"\n<{link}|Open the portal>" if link else ""),
         "poll_minutes": config.POLL_INTERVAL_MINUTES,
         "applied_in_last_24h": db.applications_in_window(24),
         "daily_cap": cap,

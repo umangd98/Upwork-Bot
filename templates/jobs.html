@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% from "_jobs.html" import job_list with context %}{% block title %}Jobs{% endblock %}{% block main %}
+<div class="head"><h1>Jobs</h1><form class="actions" method="post" action="{{ url_for('portal.add_job') }}">
+<input name="link" aria-label="Upwork job link" placeholder="Paste an Upwork job link" required><button>Add job</button></form></div>
+<nav class="tabs" aria-label="Job lists">{% for key, name in views.items() %}<a href="{{ url_for('portal.jobs', view=key, q=q or none) }}"{% if key == view %} aria-current="page"{% endif %}>{{ name }} {{ counts[key] }}</a>{% endfor %}</nav>
+<form class="tools" method="get"><input type="hidden" name="view" value="{{ view }}">
+<input type="search" name="q" value="{{ q }}" placeholder="Search title and description" aria-label="Search jobs">
+{% if view in ("filtered", "all") %}<select name="reason" aria-label="Why it was filtered out" onchange="this.form.submit()"><option value="">Any reason</option>{% for code, name in blocker_names.items() %}<option value="{{ code }}"{% if code == reason %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>{% endif %}
+<select name="sort" aria-label="Order" onchange="this.form.submit()"><option value="newest">Newest first</option><option value="fit"{% if sort == "fit" %} selected{% endif %}>Best fit first</option></select>
+<button>Search</button></form>
+{% if rows %}{{ job_list(rows) }}
+{% if last > 1 %}<div class="pager">{% if number > 1 %}<a href="{{ url_for('portal.jobs', view=view, q=q or none, reason=reason or none, sort=sort, page=number-1) }}">Newer page</a>{% endif %}
+<span class="muted">Page {{ number }} of {{ last }}</span>{% if number < last %}<a href="{{ url_for('portal.jobs', view=view, q=q or none, reason=reason or none, sort=sort, page=number+1) }}">Next page</a>{% endif %}</div>{% endif %}
+{% elif q or reason %}<p class="empty">No jobs here fit that search. <a href="{{ url_for('portal.jobs', view=view) }}">Clear it</a></p>
+{% else %}<p class="empty">{{ {"review": "No letters are waiting for you. Pick a job under Matches and the bot will write one.", "matches": "Every match already has a letter, or nothing matches your rules yet.",
+"filtered": "Nothing has been filtered out.", "skipped": "You haven't skipped any jobs.", "sent": "Nothing sent yet.", "all": "No jobs yet. They show up after the next check."}[view] }}</p>{% endif %}
+{% endblock %}

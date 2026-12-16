@@ -77,7 +77,7 @@ class TestPeriodicSummary(Base):
         self.assertEqual(p["window"], {"polls": 1, "errors": 0, "matched": 40, "new": 5, "handled": 5})
         self.assertEqual(p["outcomes"], {"pending": 1, "skipped": 1})
         self.assertEqual(p["pending_total"], 1)
-        self.assertEqual(p["auto_apply"], "dry-run (nothing is sent)")
+        self.assertEqual(p["auto_apply"], "off, every proposal waits for you")
         self.assertEqual((p["daily_cap"], p["applied_in_last_24h"]), (3, 0))      # the test filters use a cap of 3
         self.assertTrue(24 > p["period_hours"] >= 6.0)
         # window resets and the next beat is a full interval away
@@ -138,6 +138,11 @@ class TestStartupAndErrors(Base):
         self.assertIn("upwork_poll", added)
 
 
+def found(jid, amount):
+    """A job as the search returns it: scored, and passing every filter."""
+    return search_filters.evaluate(job(jid, amount=amount), HB_FILTERS)
+
+
 class TestPollCycle(Base):
     def setUp(self):
         super().setUp()
@@ -150,7 +155,7 @@ class TestPollCycle(Base):
             self.addCleanup(p.stop)
 
     def test_successful_poll_is_recorded(self):
-        with mock.patch("filters.search_jobs", return_value=[job("p1", amount=4000), job("p2", amount=4000)]):
+        with mock.patch("filters.search_all", return_value=[found("p1", 4000), found("p2", 4000)]):
             scheduler.poll_cycle()
         w = heartbeat.snapshot()["since_last_heartbeat"]
         self.assertEqual((w["polls"], w["matched"], w["new"], w["handled"], w["errors"]), (1, 2, 2, 2, 0))
@@ -158,7 +163,7 @@ class TestPollCycle(Base):
         self.assertNotIn("poll_error", self.kinds())
 
     def test_a_quiet_poll_is_still_recorded(self):
-        with mock.patch("filters.search_jobs", return_value=[]):
+        with mock.patch("filters.search_all", return_value=[]):
             scheduler.poll_cycle()
         snap = heartbeat.snapshot()
         self.assertEqual(snap["since_last_heartbeat"]["polls"], 1)
@@ -166,7 +171,7 @@ class TestPollCycle(Base):
 
     def test_search_failure_is_recorded_and_alerted_once(self):
         err = search_filters.SearchError("Upwork rejected the job search: token expired")
-        with mock.patch("filters.search_jobs", side_effect=err):
+        with mock.patch("filters.search_all", side_effect=err):
             scheduler.poll_cycle()
             scheduler.poll_cycle()
         snap = heartbeat.snapshot()
@@ -177,7 +182,7 @@ class TestPollCycle(Base):
 
     def test_a_due_heartbeat_goes_out_with_the_poll(self):
         self.age_last_beat(6.5)
-        with mock.patch("filters.search_jobs", return_value=[]):
+        with mock.patch("filters.search_all", return_value=[]):
             scheduler.poll_cycle()
         self.assertEqual(self.kinds(), ["heartbeat"])
 

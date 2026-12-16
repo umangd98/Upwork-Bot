@@ -1,41 +1,36 @@
 """
-db.py — SQLite-based deduplication for notified jobs.
+db.py — Storage for jobs, proposals, settings and the Upwork login.
 
-Stores job IDs we've already sent to the webhook so we never
-notify about the same job twice.  Prunes entries older than 30 days.
+By default everything sits in a SQLite file under data/. App Platform wipes that folder on
+every deploy, so set DATABASE_URL (any Postgres) to keep it. The same SQL runs on both:
+placeholders are written as `?`, and only syntax both databases accept is used.
 """
 
 import json
 import logging
+import re
 import sqlite3
+import threading
 from datetime import datetime, timedelta, timezone
 
 import config
 
 logger = logging.getLogger(__name__)
 
-_CREATE_TABLE = """
-CREATE TABLE IF NOT EXISTS notified_jobs (
-    job_id     TEXT PRIMARY KEY,
-    notified_at TEXT NOT NULL
-);
-"""
-
-_CREATE_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_notified_at
-ON notified_jobs (notified_at);
-"""
-
-
-_CREATE_APPLICATIONS = """
-CREATE TABLE IF NOT EXISTS applications (
+_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS notified_jobs (
     job_id      TEXT PRIMARY KEY,
-    status      TEXT NOT NULL,      -- pending | applying | applied | skipped | failed
+    notified_at TEXT NOT NULL
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_notified_at ON notified_jobs (notified_at)",
+    """CREATE TABLE IF NOT EXISTS applications (
+    job_id      TEXT PRIMARY KEY,
+    status      TEXT NOT NULL,      -- pending | applying | applied | skipped | failed | queued | submitting
     mode        TEXT NOT NULL,      -- auto | approval
     title       TEXT,
     job_json    TEXT,
     letter      TEXT,
-    bid         REAL,
+    bid         DOUBLE PRECISION,
     slack_ts    TEXT,
     slack_channel TEXT,
     proposal_id TEXT,
@@ -43,17 +38,106 @@ CREATE TABLE IF NOT EXISTS applications (
     created_at  TEXT NOT NULL,
     applied_at  TEXT,
     answers     TEXT                -- JSON [{question, answer, needs}] for screening questions
-);
-"""
+)""",
+    # Every job the search found, including the ones the filters turned down (and why).
+    """CREATE TABLE IF NOT EXISTS jobs (
+    job_id       TEXT PRIMARY KEY,
+    title        TEXT,
+    job_json     TEXT NOT NULL,
+    published_at TEXT,
+    found_at     TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    score        INTEGER,
+    blockers     TEXT,               -- JSON [{code, text}], empty list = passes the filters
+    matched      INTEGER NOT NULL DEFAULT 0,
+    hidden       INTEGER NOT NULL DEFAULT 0,
+    details      TEXT,               -- JSON from details.py (bids, interviews, questions)
+    details_at   TEXT
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_jobs_published ON jobs (published_at)",
+    # Our proposals as Upwork lists them, whoever sent them.
+    """CREATE TABLE IF NOT EXISTS proposals (
+    proposal_id TEXT PRIMARY KEY,
+    job_id      TEXT,
+    title       TEXT,
+    status      TEXT,
+    rate        DOUBLE PRECISION,
+    boost       INTEGER,
+    viewed      INTEGER,
+    letter      TEXT,
+    sent_at     TEXT,
+    synced_at   TEXT NOT NULL
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_proposals_job ON proposals (job_id)",
+    """CREATE TABLE IF NOT EXISTS settings (
+    name       TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)""",
+]
 
 
-def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(config.DB_FILE)
+class _Postgres:
+    """Just enough of the sqlite3 connection interface for the queries below."""
+
+    def __init__(self, pool):
+        self._pool, self._conn = pool, pool.getconn()
+
+    def _cursor(self):
+        return self._conn.cursor()
+
+    def execute(self, sql, params=()):
+        return self._cursor().execute(sql.replace("?", "%s"), tuple(params) or None)
+
+    def executemany(self, sql, rows):
+        cur = self._cursor()
+        cur.executemany(sql.replace("?", "%s"), rows)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.rollback()
+        self._pool.putconn(self._conn)
+
+
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def is_persistent() -> bool:
+    """True if the data survives a deploy."""
+    return bool(config.DATABASE_URL)
+
+
+def _postgres():
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+            pool = ConnectionPool(config.DATABASE_URL, min_size=1, max_size=5, timeout=20, open=True,
+                                  kwargs={"row_factory": dict_row, "client_encoding": "utf8"}, check=ConnectionPool.check_connection)
+            conn = _Postgres(pool)
+            try:
+                for statement in _SCHEMA:
+                    conn.execute(statement)
+                conn.commit()
+            finally:
+                conn.close()
+            _pool = pool
+    return _Postgres(_pool)
+
+
+def _connect():
+    if is_persistent():
+        return _postgres()
+    conn = sqlite3.connect(config.DB_FILE, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute(_CREATE_TABLE)
-    conn.execute(_CREATE_INDEX)
-    conn.execute(_CREATE_APPLICATIONS)
+    for statement in _SCHEMA:
+        conn.execute(statement)
     if "answers" not in {r["name"] for r in conn.execute("PRAGMA table_info(applications)")}:
         conn.execute("ALTER TABLE applications ADD COLUMN answers TEXT")   # older database file
     conn.commit()
@@ -65,7 +149,7 @@ def is_already_notified(job_id: str) -> bool:
     conn = _connect()
     try:
         row = conn.execute(
-            "SELECT 1 FROM notified_jobs WHERE job_id = ?", (job_id,)
+            "SELECT job_id FROM notified_jobs WHERE job_id = ?", (job_id,)
         ).fetchone()
         return row is not None
     finally:
@@ -80,7 +164,7 @@ def mark_notified(job_ids: list[str]) -> None:
     conn = _connect()
     try:
         conn.executemany(
-            "INSERT OR IGNORE INTO notified_jobs (job_id, notified_at) VALUES (?, ?)",
+            "INSERT INTO notified_jobs (job_id, notified_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
             [(jid, now) for jid in job_ids],
         )
         conn.commit()
@@ -100,7 +184,7 @@ def filter_unseen(job_ids: list[str]) -> set[str]:
             f"SELECT job_id FROM notified_jobs WHERE job_id IN ({placeholders})",
             job_ids,
         ).fetchall()
-        seen = {r[0] for r in rows}
+        seen = {r["job_id"] for r in rows}
         return set(job_ids) - seen
     finally:
         conn.close()
@@ -137,9 +221,9 @@ def add_application(job_id: str, mode: str, title: str, job: dict,
     conn = _connect()
     try:
         cur = conn.execute(
-            "INSERT OR IGNORE INTO applications "
+            "INSERT INTO applications "
             "(job_id, status, mode, title, job_json, letter, bid, created_at) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
             (job_id, status, mode, title, json.dumps(job), letter, bid, _now()),
         )
         conn.commit()
@@ -307,3 +391,216 @@ def applications_in_window(hours: int = 24) -> int:
         return int(row["n"])
     finally:
         conn.close()
+
+
+def unclaim(job_id: str) -> None:
+    """skipped/failed -> pending, so a job you change your mind about can be sent after all."""
+    _run("UPDATE applications SET status = 'pending', error = NULL "
+         "WHERE job_id = ? AND status IN ('skipped', 'failed')", (job_id,))
+
+
+def save_draft(job: dict, letter: str, bid: float, answers: list[dict], note: str | None) -> None:
+    """Store a letter written on request from the portal, replacing an earlier skipped draft."""
+    _run("INSERT INTO applications (job_id, status, mode, title, job_json, letter, bid, answers, error, created_at) "
+         "VALUES (?, 'pending', 'approval', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (job_id) DO UPDATE SET "
+         "status = 'pending', mode = 'approval', job_json = excluded.job_json, letter = excluded.letter, "
+         "bid = excluded.bid, answers = excluded.answers, error = excluded.error "
+         "WHERE applications.status IN ('pending', 'skipped', 'failed')",
+         (job["id"], job.get("title", ""), json.dumps(job), letter, bid, json.dumps(answers), note, _now()))
+
+
+# ---------------------------------------------------------------------------
+# Small helpers for everything below
+# ---------------------------------------------------------------------------
+
+def _run(sql: str, params=()) -> int:
+    conn = _connect()
+    try:
+        cur = conn.execute(sql, params)
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
+def _rows(sql: str, params=()) -> list[dict]:
+    conn = _connect()
+    try:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Settings (filter changes made in the portal, Upwork login, Connects ...)
+# ---------------------------------------------------------------------------
+
+def get_setting(name: str, default=None):
+    rows = _rows("SELECT value FROM settings WHERE name = ?", (name,))
+    return json.loads(rows[0]["value"]) if rows else default
+
+
+def set_setting(name: str, value) -> None:
+    _run("INSERT INTO settings (name, value, updated_at) VALUES (?, ?, ?) "
+         "ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+         (name, json.dumps(value), _now()))
+
+
+# ---------------------------------------------------------------------------
+# Jobs (the portal's list)
+# ---------------------------------------------------------------------------
+
+_UPSERT_JOB = (
+    "INSERT INTO jobs (job_id, title, job_json, published_at, found_at, updated_at, score, blockers, matched) "
+    "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (job_id) DO UPDATE SET title = excluded.title, "
+    "job_json = excluded.job_json, published_at = excluded.published_at, updated_at = excluded.updated_at, "
+    "score = excluded.score, blockers = excluded.blockers, matched = excluded.matched")
+
+
+def utc_iso(value: str | None) -> str | None:
+    """Upwork's dates come in several shapes; stored dates must sort as text."""
+    if not value:
+        return None
+    try:
+        text = re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", str(value).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
+def save_jobs(jobs: list[dict]) -> None:
+    """Add or refresh jobs. Each needs `fit_score` and `blockers` (see filters.evaluate)."""
+    now = _now()
+    rows = [(str(j["id"]), j.get("title", ""), json.dumps(j),
+             utc_iso(j.get("publishedDateTime") or j.get("createdDateTime")) or now, now, now,
+             j.get("fit_score"), json.dumps(j.get("blockers") or []), 0 if j.get("blockers") else 1)
+            for j in jobs if j.get("id")]
+    if not rows:
+        return
+    conn = _connect()
+    try:
+        conn.executemany(_UPSERT_JOB, rows)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def known_jobs(job_ids: list[str]) -> set[str]:
+    if not job_ids:
+        return set()
+    marks = ",".join("?" for _ in job_ids)
+    return {r["job_id"] for r in _rows(f"SELECT job_id FROM jobs WHERE job_id IN ({marks})", job_ids)}
+
+
+_JOB_FROM = ("FROM jobs j LEFT JOIN applications a ON a.job_id = j.job_id "
+             "LEFT JOIN (SELECT job_id, MAX(status) AS status FROM proposals GROUP BY job_id) p ON p.job_id = j.job_id ")
+_SENT = "(p.job_id IS NOT NULL OR COALESCE(a.status, '') IN ('applied', 'applying', 'queued', 'submitting'))"
+_OPEN = f"NOT {_SENT} AND j.hidden = 0 AND COALESCE(a.status, '') != 'skipped'"
+JOB_VIEWS = {
+    "review": f"{_OPEN} AND a.status IN ('pending', 'failed')",
+    "matches": f"{_OPEN} AND a.status IS NULL AND j.matched = 1",
+    "filtered": f"{_OPEN} AND a.status IS NULL AND j.matched = 0",
+    "skipped": f"NOT {_SENT} AND (j.hidden = 1 OR a.status = 'skipped')",
+    "sent": _SENT,
+    "all": "1 = 1",
+}
+JOB_SORTS = {"newest": "j.published_at DESC", "fit": "j.score DESC, j.published_at DESC"}
+
+
+def list_jobs(view: str = "all", search: str = "", blocker: str = "", sort: str = "newest",
+              limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
+    """(page of jobs with their application status, total)."""
+    where, params = [JOB_VIEWS[view]], []
+    if search:
+        where.append("LOWER(j.job_json) LIKE ?")
+        params.append(f"%{search.lower()}%")
+    if blocker:
+        where.append("j.blockers LIKE ?")
+        params.append(f'%"{blocker}"%')
+    clause = _JOB_FROM + "WHERE " + " AND ".join(where)
+    total = _rows(f"SELECT COUNT(*) AS n {clause}", params)[0]["n"]
+    rows = _rows(f"SELECT j.*, a.status AS app_status, a.error AS app_error, p.status AS proposal_status "
+                 f"{clause} ORDER BY {JOB_SORTS[sort]} LIMIT ? OFFSET ?", [*params, limit, offset])
+    return rows, int(total)
+
+
+def job_counts() -> dict:
+    columns = ", ".join(f"SUM(CASE WHEN {sql} THEN 1 ELSE 0 END) AS n_{name}" for name, sql in JOB_VIEWS.items())
+    return {k[2:]: int(v or 0) for k, v in _rows(f"SELECT {columns} {_JOB_FROM}")[0].items()}
+
+
+def get_job(job_id: str) -> dict | None:
+    rows = _rows(f"SELECT j.*, a.status AS app_status, p.status AS proposal_status {_JOB_FROM} WHERE j.job_id = ?",
+                 (job_id,))
+    return rows[0] if rows else None
+
+
+def recent_jobs(days: int = 7) -> list[dict]:
+    """The stored Upwork data of recent jobs (to try out filter changes)."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    return [json.loads(r["job_json"]) for r in
+            _rows("SELECT job_json FROM jobs WHERE published_at >= ?", (cutoff,))]
+
+
+def jobs_to_draft(limit: int) -> list[dict]:
+    """Newest matches nobody has looked at yet."""
+    rows = _rows(f"SELECT j.job_json {_JOB_FROM} WHERE {JOB_VIEWS['matches']} "
+                 "AND j.job_id NOT IN (SELECT job_id FROM notified_jobs) ORDER BY j.published_at DESC, j.job_id LIMIT ?", (limit,))
+    return [json.loads(r["job_json"]) for r in rows]
+
+
+def drafts_since(hours: int) -> int:
+    """Letters written for jobs in the rolling window."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return int(_rows("SELECT COUNT(*) AS n FROM applications WHERE created_at >= ? AND COALESCE(letter, '') != ''",
+                     (cutoff,))[0]["n"])
+
+
+def hide_job(job_id: str, hidden: bool) -> None:
+    _run("UPDATE jobs SET hidden = ? WHERE job_id = ?", (int(hidden), job_id))
+
+
+def save_details(job_id: str, details: dict) -> None:
+    _run("UPDATE jobs SET details = ?, details_at = ? WHERE job_id = ?", (json.dumps(details), _now(), job_id))
+
+
+def prune_jobs(days: int = 30) -> int:
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    return _run("DELETE FROM jobs WHERE updated_at < ? AND job_id NOT IN (SELECT job_id FROM applications)", (cutoff,))
+
+
+# ---------------------------------------------------------------------------
+# Proposals as Upwork lists them
+# ---------------------------------------------------------------------------
+
+def save_proposals(rows: list[dict]) -> None:
+    if not rows:
+        return
+    now = _now()
+    conn = _connect()
+    try:
+        conn.executemany(
+            "INSERT INTO proposals (proposal_id, job_id, title, status, rate, boost, viewed, letter, sent_at, synced_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (proposal_id) DO UPDATE SET status = excluded.status, "
+            "title = excluded.title, rate = excluded.rate, boost = excluded.boost, viewed = excluded.viewed, "
+            "letter = COALESCE(excluded.letter, proposals.letter), synced_at = excluded.synced_at",
+            [(p["proposal_id"], p["job_id"], p["title"], p["status"], p.get("rate"), p.get("boost"),
+              None if p.get("viewed") is None else int(p["viewed"]), p.get("letter"), p.get("sent_at"), now)
+             for p in rows])
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_proposals(limit: int = 200) -> list[dict]:
+    return _rows("SELECT * FROM proposals ORDER BY sent_at DESC LIMIT ?", (limit,))
+
+
+def proposals_for(job_id: str) -> list[dict]:
+    return _rows("SELECT * FROM proposals WHERE job_id = ? ORDER BY sent_at DESC", (job_id,))
+
+
+def proposals_since(hours: int) -> int:
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return int(_rows("SELECT COUNT(*) AS n FROM proposals WHERE sent_at >= ?", (cutoff,))[0]["n"])

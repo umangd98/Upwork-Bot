@@ -1,6 +1,6 @@
 # Upwork Job Scraper Bot
 
-A Python bot that monitors Upwork for new job postings matching your filters and sends them to a custom webhook endpoint. Runs on a configurable schedule (default: every 10 minutes), deduplicates with SQLite, and is fully Dockerized for easy hosting.
+A Python bot that monitors Upwork for new job postings matching your filters and sends them to a custom webhook endpoint. Runs on a configurable schedule (default: every 10 minutes), keeps everything in SQLite or Postgres, and is fully Dockerized for easy hosting.
 
 ## Features
 
@@ -13,6 +13,32 @@ A Python bot that monitors Upwork for new job postings matching your filters and
 - **Dual auth modes** — browser-based Flask OAuth2 flow *or* CLI paste-the-URL flow
 - **Auto token refresh** — access tokens are refreshed and persisted automatically
 - **Dockerized** — single `docker compose up` to run
+
+## Portal
+
+The bot's own address is also a web portal, for reading, approving and managing everything:
+
+| Page | What it does |
+|---|---|
+| Overview | Letters waiting for you, other matches, proposals sent, Connects left, whether the bot is running |
+| Jobs | Every job the search found, including the ones your rules turned down and why. Search, sort, paste a job link |
+| A job | Description, client history, bids and interviews so far, the letter, answers and bid. Write, save, send or skip |
+| Applied | Proposals on your Upwork account, whoever sent them, and whether the client opened them |
+| Connects | Balance and 30 days of use |
+| Rules | All filters with a live count of how many recent jobs would match, plus auto-apply and its limits |
+| Profile | The metrics Upwork reports about your profile |
+
+**Signing in.** There are three ways: *Sign in with Upwork* (the account must belong to
+`UPWORK_AGENCY_ORG_ID`; this also connects the bot), the link in the bot's "started" and
+"running" Slack messages (valid for 7 days, keep it private), or `DASHBOARD_PASSWORD` if you set it.
+
+**Keeping your data.** By default jobs, letters, rule changes and the Upwork login live in
+`data/`, which App Platform clears on every deploy. Set `DATABASE_URL` to any Postgres
+database and all of it stays, including the login. Auto-apply can only be switched on with
+one, because otherwise the bot could forget what it already sent.
+
+**Upwork permissions.** The Connects page needs *Ad Credits and Connects Information - Read-Only
+Access* on the app key. What a job costs to apply to isn't in Upwork's API.
 
 ## Prerequisites
 
@@ -72,7 +98,7 @@ See [Filter Reference](#filter-reference) below for all available options.
 docker compose up --build
 ```
 
-On first run, the bot will start a local auth server. Open your browser to:
+On first run, open your browser to:
 
 ```
 http://localhost:9876/login
@@ -93,13 +119,19 @@ This prints the authorization URL — visit it, authorize, then paste the full c
 ## Project Structure
 
 ```
-├── entrypoint.py        # Main entry — routes to auth or scheduler
-├── auth_server.py       # Flask OAuth2 callback server + CLI fallback
+├── entrypoint.py        # Main entry — starts the portal and the scheduler
+├── auth_server.py       # Connect to Upwork from a terminal (--cli)
 ├── config.py            # Loads .env + filters.yaml
 ├── upwork_client.py     # Upwork SDK wrapper — token load/save/refresh
 ├── filters.py           # GraphQL query builder, pagination, post-filters
 ├── notifier.py          # Webhook POST with retry + exponential backoff
-├── db.py                # SQLite dedup — tracks notified job IDs
+├── db.py                # Storage: SQLite, or Postgres with DATABASE_URL
+├── dashboard.py         # The web app (portal, sign-in, review links, API)
+├── portal.py            # Portal pages; templates/ and static/ hold the HTML and CSS
+├── access.py            # Signing in to the portal and connecting to Upwork
+├── settings.py          # The rules you can change in the portal
+├── account.py           # Copies our proposals and Connects from Upwork
+├── details.py           # Bids, interviews and questions of one job
 ├── scheduler.py         # APScheduler 10-min polling loop
 ├── lookup_skills.py     # Helper to discover Upwork skill slugs
 ├── filters.yaml         # Your filter configuration
@@ -360,4 +392,4 @@ Each letter can link one pre-recorded Loom, placed in the first 180 characters.
 - **Rate limits** — Upwork allows 40,000 API requests/day. At 30-min intervals the bot uses far less than that.
 - **Token refresh** — Access tokens expire after 24 hours. The bot auto-refreshes using the refresh token and persists the new token to `data/tokens.json`.
 - **Dedup pruning** — The SQLite database auto-prunes entries older than 30 days on each poll cycle.
-- **Filters reload** — `filters.yaml` is re-read on every poll cycle, so changes take effect within 10 minutes without restarting.
+- **Filters reload** — changes under Rules in the portal win over `filters.yaml`, which is re-read on every poll cycle, so changes take effect within 10 minutes without restarting.

@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{% block title %}{% endblock %} | Job desk</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="{{ url_for('static', filename='portal.css') }}"></head><body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div><a class="brand" href="{{ url_for('portal.overview') }}">Job desk</a>
+<nav aria-label="Main">{% for key, name, link in [("overview","Overview",url_for("portal.overview")),("jobs","Jobs",url_for("portal.jobs")),
+("applied","Applied",url_for("portal.applied")),("connects","Connects",url_for("portal.connects")),("rules","Rules",url_for("portal.rules")),
+("metrics","Profile",url_for("metrics_view"))] %}<a href="{{ link }}"{% if page == key %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
+<form method="post" action="{{ url_for('access.signout') }}"><button class="plain">Sign out</button></form></div></header>
+<main id="main">
+{% for kind, text in get_flashed_messages(with_categories=true) %}<p class="note {{ 'bad' if kind == 'error' else 'good' }}" role="status">{{ text }}</p>{% endfor %}
+{% block main %}{% endblock %}</main>
+<script>for(const a of document.querySelectorAll("nav [aria-current]"))a.parentElement.scrollLeft=a.offsetLeft-a.parentElement.offsetLeft-40</script></body></html>

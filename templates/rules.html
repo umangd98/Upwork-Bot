@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}Rules{% endblock %}
+{% macro show(f) %}{% set v = f.shown(filters) %}{% if f.kind == "switch" %}<div class="check"><input type="checkbox" id="{{ f.name }}" name="{{ f.name }}"{% if v %} checked{% endif %}><div><label for="{{ f.name }}">{{ f.label }}</label>{% if f.help %}<p class="hint">{{ f.help }}</p>{% endif %}</div></div>
+{% else %}<div class="field"><label for="{{ f.name }}">{{ f.label }}</label>
+{% if f.kind in ("text", "list") %}<textarea id="{{ f.name }}" name="{{ f.name }}" rows="{{ 6 if f.kind == 'text' else 7 }}">{{ v }}</textarea>
+{% else %}<span class="unit">{% if f.unit.startswith("$") %}$ {% endif %}<input id="{{ f.name }}" name="{{ f.name }}" inputmode="decimal" value="{{ v if v is not none else 0 }}">{% set u = f.unit | replace("$/hr", "per hour") | replace("$", "") %}{{ u }}</span>{% endif %}
+{% if f.help %}<p class="hint">{{ f.help }}</p>{% endif %}</div>{% endif %}{% endmacro %}
+{% block main %}<h1>Rules</h1><p class="muted">What counts as a match, and what the bot does with it. Saved changes apply from the next check.</p>
+<div class="rules"><form method="post" id="filters">
+{% for name, fields in groups %}<section class="card"><h2>{{ name }}</h2>{% for f in fields %}{{ show(f) }}{% endfor %}</section>{% endfor %}
+<div class="actions"><button class="go" name="action" value="save">Save rules</button>{% if changed %}<button name="action" value="reset">Back to the original rules</button>{% endif %}</div></form>
+<aside class="preview"><section class="card" aria-live="polite"><h2>With these rules</h2><p><span class="figure" id="passed">{{ result.passed }}</span> of <span id="total">{{ result.total }}</span> jobs found in the last 7 days match.</p>
+<p class="note bad" id="problems" hidden></p><p class="label">What stops the others. A job can have more than one reason.</p><ul class="bars" id="bars"></ul>
+<p class="hint">Changes as you type. New search words only show up after the next check.</p></section></aside></div>
+
+<form method="post" action="{{ url_for('portal.save_auto') }}" id="auto" style="margin-top:2rem;max-width:760px"><section class="card"><h2>Auto-apply</h2>
+<p>When this is on, jobs that match your rules and these limits go out without asking you. Anything with an open question still waits.</p>
+{% if not persistent %}<p class="note warn">You can't turn this on yet. It needs a permanent database, so the bot never forgets what it already sent or how many went out today.</p>{% endif %}
+<div class="check"><input type="checkbox" id="enabled" name="enabled"{% if auto_on %} checked{% endif %}{% if not persistent and not auto_on %} disabled{% endif %}><label for="enabled">Apply automatically</label></div>
+{% for f in auto %}{{ show(f) }}{% endfor %}<button class="go">Save auto-apply</button></section></form>
+<script>
+const form=document.getElementById("filters"),$=i=>document.getElementById(i),jobs="{{ url_for('portal.jobs', view='filtered') }}";
+function draw(r){$("passed").textContent=r.passed;$("total").textContent=r.total;$("bars").replaceChildren(...r.reasons.map(x=>{
+const li=document.createElement("li"),row=document.createElement("div"),a=document.createElement("a"),n=document.createElement("span"),t=document.createElement("div"),f=document.createElement("div");
+row.className="row";a.href=jobs+"&reason="+x.code;a.textContent=x.name;n.textContent=x.count;row.append(a,n);t.className="track";f.className="fill";f.style.width=100*x.count/Math.max(1,r.total)+"%";t.append(f);li.append(row,t);return li}))}
+draw({{ result | tojson }});let timer,seq=0;
+form.addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(async()=>{const mine=++seq;try{const r=await(await fetch("{{ url_for('portal.rules_try') }}",{method:"POST",body:new FormData(form)})).json();
+if(mine!==seq)return;$("problems").hidden=!r.problems;if(r.problems)$("problems").textContent=r.problems.join(" ");else draw(r)}catch(e){}},400)});
+</script>{% endblock %}

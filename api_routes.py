@@ -28,6 +28,7 @@ import config
 import db
 import heartbeat
 import pipeline
+import upwork_client
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,9 @@ def _notify() -> bool:
 @api.get("/status")
 @_requires_secret
 def status():
+    if not upwork_client.has_valid_token():
+        # The n8n watchdog reads a 404 as "up, but not logged in to Upwork".
+        return jsonify({"ok": False, "message": "Not logged in to Upwork"}), 404
     cap = int((_filters().get("apply") or {}).get("daily_cap", 10))
     return jsonify({"applied_in_last_24h": db.applications_in_window(24), "daily_cap": cap,
                     "backend": config.APPLY_BACKEND, "by_status": db.counts_by_status(),

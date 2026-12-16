@@ -40,16 +40,24 @@ def _page(app: dict | None, message: str = "", ok: bool = True, code: int = 200)
 
 
 def _save(app: dict) -> str | None:
-    """Store the edited letter and answers. Returns an error message or None."""
+    """Store the edited letter, answers and (from the portal) bid. Returns an error message or None."""
     letter = request.form.get("letter", "").replace("\r\n", "\n").strip()
     if not letter:
         return "The letter is empty."
     if len(letter) > pipeline.MAX_LETTER:
         return f"The letter is {len(letter)} characters; Upwork allows {pipeline.MAX_LETTER}."
+    bid = app["bid"]
+    if "bid" in request.form:
+        try:
+            bid = round(float(request.form["bid"].replace(",", "").replace("$", "")), 2)
+        except ValueError:
+            return "The bid isn't a number."
+        if not 3 <= bid <= 100000:
+            return "The bid must be between $3 and $100,000."
     answers = db.answers_of(app)
     for i, item in enumerate(answers):
         item["answer"] = request.form.get(f"answer_{i}", item["answer"]).replace("\r\n", "\n").strip()
-    db.update_application(app["job_id"], letter=letter, answers=json.dumps(answers))
+    db.update_application(app["job_id"], letter=letter, bid=bid, answers=json.dumps(answers))
     return None
 
 

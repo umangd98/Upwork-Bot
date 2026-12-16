@@ -59,12 +59,33 @@ class TestSearch(unittest.TestCase):
             self.assertGreaterEqual(scoring.score_job(job, cfg)[0], cfg["min_score"], job["title"])
 
     def test_unwanted_jobs_still_fail(self):
-        cfg = config.load_filters()["scoring"]
         for job in (node("Build a marketing website", fixed=2000),
+                    node("Email Marketing Specialist", hourly=(15, 38)),
                     node("Active Directory cleanup", fixed=2000),
                     node("Power BI dashboard", fixed=2000),
                     node("AI developer", hourly=(10, 30))):
-            self.assertLess(scoring.score_job(job, cfg)[0], cfg["min_score"], job["title"])
+            self.assertTrue(filters.evaluate(job, config.load_filters({}))["blockers"], job["title"])
+
+
+class TestStoredJobs(unittest.TestCase):
+    def test_turned_down_jobs_are_kept_with_the_reason(self):
+        with mock.patch("filters.get_client"), \
+                mock.patch("filters.execute_graphql", return_value=page(node("AI app", fixed=1000), node("AI bot", fixed=90))):
+            jobs = filters.search_all()
+        self.assertEqual([[b["code"] for b in j["blockers"]] for j in jobs][0], [])
+        self.assertIn("budget", [b["code"] for b in jobs[1]["blockers"]])
+
+    def test_only_the_fallback_search_lets_upwork_narrow_it_down(self):
+        rules = config.load_filters({})
+        self.assertNotIn("United States", filters._build_search_query(rules, "0", True))
+        self.assertIn("United States", filters._build_search_query(rules, "0", False))
+
+    def test_stops_at_a_page_it_already_knows(self):
+        replies = [page(node("AI app", fixed=1000), more="50")]
+        with mock.patch("filters.get_client"), mock.patch("filters.execute_graphql", side_effect=replies) as call, \
+                mock.patch("db.known_jobs", return_value={"AI app"}):
+            filters.search_all()
+        self.assertEqual(call.call_count, 1)
 
 
 if __name__ == "__main__":

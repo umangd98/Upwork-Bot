@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Applied{% endblock %}{% block main %}
+<div class="head"><h1>Applied</h1><form method="post" action="{{ url_for('portal.sync') }}"><button>Update from Upwork</button></form></div>
+{% if sync.error %}<p class="note bad">The last update failed {{ sync.checked_at | ago }}: {{ sync.error }}</p>
+{% elif sync.checked_at %}<p class="muted">Everything sent from your Upwork account, by you or the bot. Updated {{ sync.checked_at | ago }}.</p>{% endif %}
+{% if queue %}<section class="block"><h2>Not sent yet</h2><ul class="jobs">{% for a in queue %}<li style="grid-template-columns:minmax(0,1fr)"><div><a class="title" href="{{ url_for('portal.job', job_id=a.job_id) }}">{{ a.title }}</a>
+<div class="tags"><span class="tag {{ 'bad' if a.status == 'failed' else 'warn' }}">{{ {"failed": "Sending failed", "queued": "In the queue"}.get(a.status, "Being sent") }}</span></div>{% if a.error %}<p class="hint">{{ a.error }}</p>{% endif %}</div></li>{% endfor %}</ul></section>{% endif %}
+{% if total %}<nav class="tabs" aria-label="Proposal status"><a href="{{ url_for('portal.applied') }}"{% if not status %} aria-current="page"{% endif %}>All {{ total }}</a>
+{% for name, n in statuses.items() %}<a href="{{ url_for('portal.applied', status=name) }}"{% if status == name %} aria-current="page"{% endif %}>{{ name }} {{ n }}</a>{% endfor %}</nav>
+<p class="muted">Clients opened {{ viewed }} of {{ total }}.</p>
+<div class="scroll"><table class="grid"><thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Opened</th><th scope="col" class="num">Bid</th><th scope="col">Sent</th></tr></thead><tbody>
+{% for p in rows %}<tr><td><a href="{{ url_for('portal.job', job_id=p.job_id) if p.known else 'https://www.upwork.com/jobs/~02' ~ p.job_id }}"{% if not p.known %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ p.title }}</a>
+{% if p.letter %}<details><summary>Letter</summary><div class="desc">{{ p.letter }}</div></details>{% endif %}</td>
+<td class="nowrap">{{ p.label }}</td><td>{{ "Yes" if p.viewed else ("No" if p.viewed is not none else "Unknown") }}</td><td class="num">{{ p.rate | dollars }}{% if p.boost %}<div class="hint">{{ p.boost }} Connects boost</div>{% endif %}</td><td class="nowrap">{{ p.sent_at | ago }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="empty">Nothing here yet. Press "Update from Upwork" to load your proposals.</p>{% endif %}{% endblock %}

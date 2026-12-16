@@ -29,6 +29,8 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 TOKEN_FILE = os.path.join(DATA_DIR, "tokens.json")
 DB_FILE = os.path.join(DATA_DIR, "jobs.db")
 FILTERS_FILE = os.path.join(BASE_DIR, "filters.yaml")
+# Postgres address. Empty = a SQLite file in data/, which App Platform wipes on every deploy.
+DATABASE_URL: str = os.getenv("DATABASE_URL", "")
 
 
 def _poll_minutes() -> int:
@@ -44,8 +46,7 @@ METRICS_FILE = os.path.join(DATA_DIR, "profile_metrics.json")
 # Profile metrics retention (days to keep daily snapshots)
 METRICS_RETENTION_DAYS: int = int(os.getenv("METRICS_RETENTION_DAYS", "90"))
 
-# Dashboard basic auth — set DASHBOARD_PASSWORD to enable (username: admin)
-# Leave empty for open access (fine for private/internal deployments)
+# Optional extra way into the portal, next to "Sign in with Upwork" and the Slack link.
 DASHBOARD_PASSWORD: str = os.getenv("DASHBOARD_PASSWORD", "")
 
 # n8n posts to Slack for us. The bot sends job events to N8N_WEBHOOK_URL;
@@ -70,8 +71,8 @@ UPWORK_FREELANCER_ODESK_ID: str = os.getenv("UPWORK_FREELANCER_ODESK_ID", "")
 #          the Upwork MCP and reports back via POST /api/result/<job_id>.
 APPLY_BACKEND: str = os.getenv("APPLY_BACKEND", "api").lower()
 
-# Safety switch. While false, nothing is ever submitted: jobs that WOULD be
-# auto-applied are posted to Slack as a dry run with an Apply button instead.
+# Safety switch. While false, nothing is ever submitted on its own: jobs that WOULD be
+# auto-applied wait for your approval instead. The portal's switch, once used, wins over it.
 AUTO_APPLY_ENABLED: bool = os.getenv("AUTO_APPLY_ENABLED", "false").lower() == "true"
 
 # Optional private cover-letter context (kept out of git, lives in data/).
@@ -84,10 +85,21 @@ os.makedirs(DATA_DIR, exist_ok=True)
 # ---------------------------------------------------------------------------
 # Filters
 # ---------------------------------------------------------------------------
-def load_filters() -> dict:
-    """Load and return the filter configuration from filters.yaml."""
+def _merge(base: dict, changes: dict) -> dict:
+    out = dict(base)
+    for key, value in changes.items():
+        out[key] = _merge(out.get(key) or {}, value) if isinstance(value, dict) else value
+    return out
+
+
+def load_filters(changes: dict | None = None) -> dict:
+    """filters.yaml plus what was changed in the portal (or `changes`, to try something out)."""
     with open(FILTERS_FILE, "r") as f:
         raw = yaml.safe_load(f) or {}
+    if changes is None:
+        import db   # here, because db itself needs this module
+        changes = db.get_setting("filters") or {}
+    raw = _merge(raw, changes)
 
     return {
         # API-side filters
@@ -107,8 +119,10 @@ def load_filters() -> dict:
         "min_total_spend": float(raw.get("min_total_spend", 0)),
         "min_reviews": int(raw.get("min_reviews", 0)),
         "min_rating": float(raw.get("min_rating", 0)),
+        # Hourly jobs that name no rate, or only show the range Upwork fills in by default
+        "allow_unstated_rate": bool(raw.get("allow_unstated_rate", False)),
         # Fit scoring (see scoring.py)
-        "scoring": raw.get("scoring") or {},
+        "scoring": {**(raw.get("scoring") or {}), "ignore_default_rate": bool(raw.get("allow_unstated_rate", False))},
         # Apply rules
         "apply": raw.get("apply") or {},
         # Pre-recorded videos (see looms.py)

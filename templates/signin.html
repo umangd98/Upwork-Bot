@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Sign in | Job desk</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{ url_for('static', filename='portal.css') }}"></head><body><main class="door"><div class="card">
+<h1>Job desk</h1><p class="muted">Your Upwork jobs, proposals and rules.</p>
+{% set messages = {"wrong_password": "That password isn't right.", "expired": "That link has expired. Use the one in the bot's latest Slack message, or sign in below.",
+"login_again": "That sign-in took too long or started in another browser. Try again.", "upwork_failed": "Upwork didn't complete the sign-in. Try again.",
+"other_account": "That Upwork account isn't part of this agency, so nothing was changed.",
+"cannot_check": "Upwork wouldn't confirm which agency that account belongs to. Open the portal from the link in the bot's Slack message.",
+"connected_only": "The bot is connected to Upwork and running. To open the portal, use the link in its new Slack message."} %}
+{% if error in messages %}<p class="note {{ 'good' if error == 'connected_only' else 'bad' }}" role="status">{{ messages[error] }}</p>{% endif %}
+{% if not connected %}<p class="note warn">The bot isn't connected to Upwork. Signing in connects it and starts the job search.</p>{% endif %}
+<p><a class="button go" href="{{ url_for('access.login') }}">Sign in with Upwork</a></p>
+{% if password %}<form method="post"><div class="field"><label for="p">Or use the password</label><input id="p" type="password" name="password" autocomplete="current-password" required></div><button>Sign in</button></form>{% endif %}
+</div></main></body></html>
