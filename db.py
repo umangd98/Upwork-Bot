@@ -37,7 +37,8 @@ _SCHEMA = [
     error       TEXT,
     created_at  TEXT NOT NULL,
     applied_at  TEXT,
-    answers     TEXT                -- JSON [{question, answer, needs}] for screening questions
+    answers     TEXT,               -- JSON [{question, answer, needs}] for screening questions
+    boost       INTEGER             -- Connects you chose to boost with, on top of the cost of applying
 )""",
     # Every job the search found, including the ones the filters turned down (and why).
     """CREATE TABLE IF NOT EXISTS jobs (
@@ -52,7 +53,8 @@ _SCHEMA = [
     matched      INTEGER NOT NULL DEFAULT 0,
     hidden       INTEGER NOT NULL DEFAULT 0,
     details      TEXT,               -- JSON from details.py (bids, interviews, questions)
-    details_at   TEXT
+    details_at   TEXT,
+    boosts       TEXT                -- JSON from boosts.py: the top boosts other people placed
 )""",
     "CREATE INDEX IF NOT EXISTS idx_jobs_published ON jobs (published_at)",
     # Our proposals as Upwork lists them, whoever sent them.
@@ -75,6 +77,10 @@ _SCHEMA = [
     updated_at TEXT NOT NULL
 )""",
 ]
+
+
+# Columns added after the first version, for databases that already exist.
+_ADDED = [("applications", "answers", "TEXT"), ("applications", "boost", "INTEGER"), ("jobs", "boosts", "TEXT")]
 
 
 class _Postgres:
@@ -123,6 +129,8 @@ def _postgres():
             try:
                 for statement in _SCHEMA:
                     conn.execute(statement)
+                for table, column, kind in _ADDED:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
                 conn.commit()
             finally:
                 conn.close()
@@ -138,8 +146,9 @@ def _connect():
     conn.execute("PRAGMA journal_mode=WAL;")
     for statement in _SCHEMA:
         conn.execute(statement)
-    if "answers" not in {r["name"] for r in conn.execute("PRAGMA table_info(applications)")}:
-        conn.execute("ALTER TABLE applications ADD COLUMN answers TEXT")   # older database file
+    for table, column, kind in _ADDED:
+        if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     conn.commit()
     return conn
 
@@ -244,7 +253,7 @@ def get_application(job_id: str) -> dict | None:
 
 
 _UPDATABLE = {"status", "letter", "bid", "slack_ts", "slack_channel",
-              "proposal_id", "error", "applied_at", "mode", "answers"}
+              "proposal_id", "error", "applied_at", "mode", "answers", "boost"}
 
 
 def answers_of(app: dict) -> list[dict]:
@@ -563,6 +572,10 @@ def hide_job(job_id: str, hidden: bool) -> None:
 
 def save_details(job_id: str, details: dict) -> None:
     _run("UPDATE jobs SET details = ?, details_at = ? WHERE job_id = ?", (json.dumps(details), _now(), job_id))
+
+
+def save_boosts(job_id: str, boosts: dict) -> None:
+    _run("UPDATE jobs SET boosts = ? WHERE job_id = ?", (json.dumps(boosts), job_id))
 
 
 def prune_jobs(days: int = 30) -> int:

@@ -1,4 +1,7 @@
-{% extends "base.html" %}{% block title %}{{ row.title }}{% endblock %}{% block main %}
+{% extends "base.html" %}{% block title %}{{ row.title }}{% endblock %}
+{% macro boost_table() %}<table class="pairs slots"><thead><tr><th scope="col">Place</th><th scope="col">Boost now</th><th scope="col">To take it</th></tr></thead><tbody id="slots"></tbody></table>
+<p class="note bad" id="boosterror" hidden></p><p class="hint"><span id="boostwhen"></span> <button type="button" class="plain" id="boostcheck">Check again</button></p>{% endmacro %}
+{% block main %}
 {% set sent = row.proposal_status or (app and app.status in ("applied", "applying", "queued", "submitting")) %}
 <div class="head"><h1>{{ row.title }}</h1><div class="actions">
 {% if row.job.job_url %}<a class="button" href="{{ row.job.job_url }}" target="_blank" rel="noopener noreferrer">Open on Upwork</a>{% endif %}
@@ -25,12 +28,16 @@
 <div class="field"><label for="letter">Cover letter</label><textarea id="letter" name="letter" rows="15" maxlength="{{ max_letter }}">{{ app.letter }}</textarea><p class="hint"><span id="count">{{ app.letter | length }}</span> characters</p></div>
 {% for a in answers %}<div class="field"><label for="a{{ loop.index0 }}">{{ a.question }}</label><textarea id="a{{ loop.index0 }}" name="answer_{{ loop.index0 }}" rows="4">{{ a.answer }}</textarea>{% if a.needs %}<p class="hint">Missing: {{ a.needs }}</p>{% endif %}</div>{% endfor %}
 <div class="field"><label for="bid">Your bid</label><span class="unit">$ <input id="bid" name="bid" inputmode="decimal" value="{{ '%g' | format(app.bid or 0) if (app.bid or 0) < 100000 else app.bid }}"> {{ "in total" if row.job.amount and row.job.amount.rawValue | float > 0 else "per hour" }}</span></div>
+<fieldset class="boost"><legend>Boost (optional)</legend>{{ boost_table() }}
+<label for="boost">Your boost</label><span class="unit"><input id="boost" name="boost" inputmode="numeric" value="{{ app.boost or 0 }}"> Connects</span>
+<p class="hint" id="boostplace" aria-live="polite"></p>
+<p class="hint">This comes on top of what applying costs{% if balance is not none %}. You have {{ balance }} Connects{% endif %}. You pay it in full if you're in the top {{ slots }} when the auction closes, after 7 days or at the first hire, or if the client opens or answers your proposal while it's boosted. Otherwise it comes back. You can't change it after sending.</p></fieldset>
 <div class="actions"><button class="go" name="action" value="apply" id="send">Approve and send</button><button name="action" value="save">Save</button></div>
-<dialog id="sure"><h2>Send this proposal?</h2><p>It goes to the client at $<span id="surebid"></span> and spends Connects. You can't take the Connects back.</p>
+<dialog id="sure"><h2>Send this proposal?</h2><p>It goes to the client at $<span id="surebid"></span> and spends Connects. You can't take the Connects back.</p><p id="sureboost"></p>
 <div class="actions"><button class="go" name="action" value="apply">Send proposal</button><button type="button" id="no">Not yet</button></div></dialog></form>
 <form method="post" action="{{ url_for('portal.draft', job_id=row.job_id) }}" style="margin-top:.75rem"><button class="plain">Write a new letter instead</button></form></section>
 <script>const $=i=>document.getElementById(i);$("letter").addEventListener("input",()=>$("count").textContent=$("letter").value.length);
-$("send").addEventListener("click",e=>{e.preventDefault();$("surebid").textContent=$("bid").value;$("sure").showModal()});$("no").addEventListener("click",()=>$("sure").close());</script>
+$("send").addEventListener("click",e=>{e.preventDefault();$("surebid").textContent=$("bid").value;$("sureboost").textContent=boostNow()?"It also boosts with "+boostNow()+" Connects. "+$("boostplace").textContent:"";$("sure").showModal()});$("no").addEventListener("click",()=>$("sure").close());</script>
 
 {% else %}<section class="card"><h2>Proposal</h2>
 {% if draft_error %}<p class="note bad">The letter couldn't be written: {{ draft_error }}</p>{% endif %}
@@ -55,4 +62,17 @@ $("send").addEventListener("click",e=>{e.preventDefault();$("surebid").textConte
 {% for name, key in [("Interviewing", "interviewing"), ("Invites sent", "invites"), ("Hired", "hired"), ("Looking for", "to_hire")] %}{% if d[key] is not none %}<dt>{{ name }}</dt><dd>{{ d[key] }}</dd>{% endif %}{% endfor %}
 {% if d.last_activity %}<dt>Client last active</dt><dd>{{ d.last_activity | ago }}</dd>{% endif %}</dl><p class="hint">Updated {{ row.details_at | ago }}. The Connects price is only shown on Upwork.</p>
 {% else %}<p class="muted">{% if detail_error %}Couldn't load this from Upwork: {{ detail_error }}{% else %}Press Refresh to load bids and interviews.{% endif %}</p>{% endif %}</section>
-</aside></div>{% endblock %}
+{% if not editable %}<section class="card"><h2>Boosts on this job</h2>{{ boost_table() }}{% if my_boost %}<p>You boosted with {{ my_boost.bid }} Connects{% if my_boost.paid <= 0 %}, and they came back{% endif %}.</p>{% endif %}</section>{% endif %}
+</aside></div>
+<script>(()=>{const el=i=>document.getElementById(i),SLOTS={{ slots }},input=el("boost"),place=["1st","2nd","3rd","4th"];
+let state={{ ({"bids": boosts.bids, "error": boosts.error, "ago": boosts.checked_at | ago if boosts.checked_at else none} if boosts else {"bids": none, "error": none, "ago": none}) | tojson }};
+window.boostNow=()=>input?parseInt(input.value,10)||0:0;
+function say(){if(!input)return;const n=boostNow(),out=el("boostplace"),b=state.bids;if(!n){out.textContent="";return}
+if(!b){out.textContent="Your place shows here once the current boosts are loaded.";return}
+const p=1+b.filter(x=>x>=n).length;out.textContent=p>SLOTS?"Too low for a boosted slot. It takes "+(b[b.length-1]+1)+" or more.":"That would put you in "+place[p-1]+" place right now."}
+function draw(){const b=state.bids;el("slots").replaceChildren(...Array.from({length:SLOTS},(_,i)=>{const tr=document.createElement("tr"),add=(t,c)=>{const x=document.createElement(t);x.textContent=c;tr.append(x);return x};
+add("td",place[i]);add("td",!b?"Unknown":b[i]||"Free");const need=!b?null:b[i]?b[i]+1:1,cell=add("td",need&&input&&(i===0||b[i-1])?"":need&&(i===0||b[i-1])?need:"");
+if(need&&input&&(i===0||b[i-1])){const k=document.createElement("button");k.type="button";k.className="pick";k.textContent="Use "+need;k.setAttribute("aria-label","Boost with "+need+" Connects to take "+place[i]+" place");k.onclick=()=>{input.value=need;say()};cell.append(k)}return tr}));
+el("boosterror").hidden=!state.error;el("boosterror").textContent=state.error?"Upwork didn't share the boosts: "+state.error:"";el("boostwhen").textContent=state.ago?"Checked "+state.ago+".":"";say()}
+async function check(){const k=el("boostcheck");k.disabled=true;k.textContent="Checking";try{const r=await fetch("{{ url_for('portal.job_boosts', job_id=row.job_id) }}",{method:"POST"});if(!r.ok)throw 0;state=await r.json()}catch(e){state={...state,error:"the portal didn't answer. Try again."}}k.disabled=false;k.textContent="Check again";draw()}
+el("boostcheck").onclick=check;if(input)input.addEventListener("input",say);draw();{% if not sent %}check(){% endif %}})()</script>{% endblock %}

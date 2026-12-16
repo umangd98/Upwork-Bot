@@ -22,8 +22,8 @@ The bot's own address is also a web portal, for reading, approving and managing 
 |---|---|
 | Overview | Letters waiting for you, other matches, proposals sent, Connects left, whether the bot is running |
 | Jobs | Every job the search found, including the ones your rules turned down and why. Search, sort, paste a job link |
-| A job | Description, client history, bids and interviews so far, the letter, answers and bid. Write, save, send or skip |
-| Applied | Proposals on your Upwork account, whoever sent them, and whether the client opened them |
+| A job | Description, client history, bids and interviews so far, the letter, answers, bid and boost. Write, save, send or skip |
+| Applied | Proposals on your Upwork account, whoever sent them, whether the client opened them, and whether boosting helps |
 | Connects | Balance and 30 days of use |
 | Rules | All filters with a live count of how many recent jobs would match, plus auto-apply and its limits |
 | Profile | The metrics Upwork reports about your profile |
@@ -36,6 +36,13 @@ The bot's own address is also a web portal, for reading, approving and managing 
 `data/`, which App Platform clears on every deploy. Set `DATABASE_URL` to any Postgres
 database and all of it stays, including the login. Auto-apply can only be switched on with
 one, because otherwise the bot could forget what it already sent.
+
+**Boosting.** A job page shows the top four boosts on that job right now (Upwork's `bidsForJob`,
+which needs *Submit Proposal* on the app key) and the place your own boost would get. They are checked
+again at the moment of sending: a boost that wouldn't get a slot, or can't be checked, sends nothing.
+Upwork's docs don't say whether `boostBidAmount` includes the cost of applying, so after each boosted
+proposal the bot compares what Upwork took with what you set and tells you if they differ. The largest
+allowed boost is under Rules. Auto-apply never boosts.
 
 **Upwork permissions.** The Connects page needs *Ad Credits and Connects Information - Read-Only
 Access* on the app key. What a job costs to apply to isn't in Upwork's API.
@@ -131,6 +138,7 @@ This prints the authorization URL — visit it, authorize, then paste the full c
 ├── access.py            # Signing in to the portal and connecting to Upwork
 ├── settings.py          # The rules you can change in the portal
 ├── account.py           # Copies our proposals and Connects from Upwork
+├── boosts.py            # The top boosts on a job, and what your own boosts did
 ├── details.py           # Bids, interviews and questions of one job
 ├── scheduler.py         # APScheduler 10-min polling loop
 ├── lookup_skills.py     # Helper to discover Upwork skill slugs

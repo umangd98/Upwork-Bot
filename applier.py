@@ -60,6 +60,8 @@ def build_mcp_params(app: dict, job: dict, filters: dict) -> dict:
         "charged_amount": float(app["bid"]),
         "cover_letter": app["letter"],
     }
+    if app.get("boost"):
+        params["boost_connects"] = int(app["boost"])
     answers = _answers(app)
     if answers:
         params["answers"] = answers
@@ -94,6 +96,8 @@ def build_input(app: dict, job: dict, filters: dict) -> dict:
     if contractor:
         payload["selectedContractor"] = contractor
 
+    if app.get("boost"):
+        payload["boostBidAmount"] = float(app["boost"])
     answers = _answers(app)
     if answers:
         payload["questions"] = answers

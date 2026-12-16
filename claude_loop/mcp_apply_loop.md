@@ -27,7 +27,8 @@ Account: AgileMorph Solutions agency, `org_uid` 648377821962256384 (proposals go
    a. `POST $BOT_URL/api/queue/<job_id>/claim`. If it answers 409, skip the item.
    b. Call the Upwork MCP `manage_proposals` action `create` with `params` set to the
       item's `params` EXACTLY as given. Do not change the letter, the amount, the
-      milestones or the duration, and add no boost, attachments or highlights.
+      milestones or the duration, and add no attachments or highlights. Boost only if
+      `params` has `boost_connects`, with exactly that number.
    c. Do NOT confirm, and report a failure instead, if any of these is true:
       - the preview lists screening questions that `params.answers` does not cover: report them in
         `screening_questions` so Slack can show them;

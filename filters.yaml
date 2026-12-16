@@ -134,6 +134,7 @@ apply:
   auto_below_budget: 3000     # fixed jobs under this apply automatically
                               # (3,000 and above wait for your Slack approval)
   hourly_bid: 40              # $/hr we bid on hourly jobs
+  max_boost: 150              # most Connects one boost may use (boosts are only placed by hand)
   auto:                       # extra limits for sending without asking (switch it on in the portal)
     min_score: 70
     max_applicants: 0         # 0 = no limit

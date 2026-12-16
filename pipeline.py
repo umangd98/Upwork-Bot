@@ -19,6 +19,7 @@ import re
 
 import applied_jobs
 import applier
+import boosts
 import config
 import cover_letter
 import db
@@ -215,6 +216,11 @@ def apply_application(job_id: str, filters: dict, notify: bool = True) -> dict:
         return {"ok": False, "status": app["status"],
                 "message": f"Daily cap reached ({cap} proposals in 24h). Try again later."}
 
+    if app.get("boost"):
+        problem = boosts.problem(job_id, app["boost"])
+        if problem:
+            return {"ok": False, "status": app["status"], "message": problem}
+
     if config.APPLY_BACKEND == "mcp":
         # The Claude Code session submits queued jobs through the Upwork MCP.
         if not db.queue_for_mcp(job_id):
@@ -248,7 +254,10 @@ def apply_application(job_id: str, filters: dict, notify: bool = True) -> dict:
                           applied_at=db._now(), error=None)
     if notify:
         _emit("applied", db.get_application(job_id), filters)
-    return {"ok": True, "status": "applied", "message": f"Applied (proposal {proposal_id})."}
+    message = f"Applied (proposal {proposal_id})."
+    if app.get("boost"):
+        message += " " + boosts.check_charge(job_id, app["boost"])
+    return {"ok": True, "status": "applied", "message": message}
 
 
 # ---------------------------------------------------------------------------

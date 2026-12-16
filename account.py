@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 PAGE = applied_jobs.SAFE_PAGE
 MAX_PAGES = 4       # per status, so at most 100 proposals each
+HISTORY_PAGES = 12  # of the Connects history
 # Vendor-proposal status -> what it means for us
 STATUS_LABELS = {
     "Accepted": "Sent", "Pending": "Sent", "Activated": "In conversation", "Offered": "Offer received",
@@ -46,6 +47,7 @@ _HISTORY = """
 query ConnectsHistory($filter: ConnectUsageFilter!, $pagination: Pagination!) {
   connectUsageHistory(filter: $filter, pagination: $pagination) {
     transactions { amount { rawValue } createdDateTime transactionType reason jobPost { jobId jobTitle } }
+    pageInfo { endCursor }
   }
 }
 """
@@ -126,14 +128,21 @@ def sync_connects(days: int = 30) -> str | None:
     try:
         now = datetime.now(timezone.utc)
         stamp = "%Y-%m-%dT%H:%M:%S.000Z"
-        data = _data(execute_graphql(client, _HISTORY, {
-            "filter": {"searchDateRange": {"rangeStart": (now - timedelta(days=days)).strftime(stamp),
-                                           "rangeEnd": now.strftime(stamp)}},
-            "pagination": {"first": 50}}), "connectUsageHistory")
+        found, cursor = [], None
+        for _ in range(HISTORY_PAGES):
+            data = _data(execute_graphql(client, _HISTORY, {
+                "filter": {"searchDateRange": {"rangeStart": (now - timedelta(days=days)).strftime(stamp),
+                                               "rangeEnd": now.strftime(stamp)}},
+                "pagination": {"first": PAGE, **({"after": cursor} if cursor else {})}}), "connectUsageHistory")
+            found += data.get("transactions") or []
+            # hasNextPage is false here even when there is more, so go by the cursor.
+            last, cursor = cursor, (data.get("pageInfo") or {}).get("endCursor")
+            if not data.get("transactions") or not cursor or cursor == last:
+                break
         rows = [{"amount": _number((t.get("amount") or {}).get("rawValue")), "at": db.utc_iso(t.get("createdDateTime")),
                  "type": t.get("transactionType"), "reason": t.get("reason"),
                  "job_id": (t.get("jobPost") or {}).get("jobId"), "title": (t.get("jobPost") or {}).get("jobTitle")}
-                for t in data.get("transactions") or []]
+                for t in found]
         _result("connects", None, history=rows, history_error=None)
     except Exception as exc:
         logger.warning("Could not read the Connects history: %s", exc)

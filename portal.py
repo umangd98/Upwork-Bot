@@ -16,6 +16,7 @@ from flask import Blueprint, abort, flash, jsonify, redirect, render_template, r
 
 import access
 import account
+import boosts
 import config
 import countries
 import cover_letter
@@ -180,12 +181,24 @@ def job(job_id):
         detail_error = details.refresh(job_id)
         row = _job_or_404(job_id)
     app = db.get_application(job_id)
+    balance = (db.get_setting("connects") or {}).get("balance")
     note = ((app or {}).get("error") or "").split(cover_letter.NEEDS_NOTE)[0].strip()
     return render_template(
         "job.html", page="jobs", row=_view(row), app=app, note=note, detail_error=detail_error,
         editable=bool(app) and app["status"] in review.EDITABLE, answers=db.answers_of(app) if app else [],
         missing=pipeline.missing_input(app) if app else [], proposals=db.proposals_for(job_id),
-        drafting=job_id in _drafting, draft_error=_draft_errors.get(job_id), max_letter=pipeline.MAX_LETTER)
+        drafting=job_id in _drafting, draft_error=_draft_errors.get(job_id), max_letter=pipeline.MAX_LETTER,
+        boosts=json.loads(row["boosts"]) if row.get("boosts") else None, slots=boosts.SLOTS, balance=balance,
+        my_boost=boosts.by_job((db.get_setting("connects") or {}).get("history")).get(job_id))
+
+
+@portal.post("/jobs/<job_id>/boosts")
+@access.required
+def job_boosts(job_id):
+    """The top boosts on a job right now. Separate from the page, so typed text isn't lost."""
+    _job_or_404(job_id)
+    found = boosts.refresh(job_id)
+    return jsonify(**found, ago=ago(found["checked_at"]) if found["checked_at"] else None)
 
 
 @portal.post("/jobs/add")
@@ -313,10 +326,13 @@ def applied():
     status = request.args.get("status", "")
     labels = [account.STATUS_LABELS.get(r["status"], r["status"]) for r in rows]
     known = db.known_jobs([r["job_id"] for r in rows])
-    shown = [{**r, "label": label, "known": r["job_id"] in known} for r, label in zip(rows, labels) if not status or label == status]
+    history = (db.get_setting("connects") or {}).get("history")
+    placed = boosts.by_job(history)
+    shown = [{**r, "label": label, "known": r["job_id"] in known, "boosted_with": placed.get(r["job_id"], {}).get("bid")}
+             for r, label in zip(rows, labels) if not status or label == status]
     return render_template("applied.html", page="applied", rows=shown, total=len(rows), status=status,
                            statuses=collections.Counter(labels), viewed=sum(bool(r["viewed"]) for r in rows),
-                           sync=db.get_setting("proposals_sync") or {},
+                           sync=db.get_setting("proposals_sync") or {}, boosting=boosts.results(rows, history),
                            queue=[a for a in db.list_applications(limit=200)
                                   if a["status"] in ("queued", "submitting", "applying", "failed")])
 

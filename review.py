@@ -9,6 +9,7 @@ Approve button does.
 
 import hmac
 import json
+import re
 
 from flask import Blueprint, abort, make_response, render_template_string, request
 
@@ -40,7 +41,7 @@ def _page(app: dict | None, message: str = "", ok: bool = True, code: int = 200)
 
 
 def _save(app: dict) -> str | None:
-    """Store the edited letter, answers and (from the portal) bid. Returns an error message or None."""
+    """Store the edited letter, answers and (from the portal) bid and boost. Returns an error message or None."""
     letter = request.form.get("letter", "").replace("\r\n", "\n").strip()
     if not letter:
         return "The letter is empty."
@@ -54,10 +55,22 @@ def _save(app: dict) -> str | None:
             return "The bid isn't a number."
         if not 3 <= bid <= 100000:
             return "The bid must be between $3 and $100,000."
+    boost = app.get("boost")
+    if "boost" in request.form:
+        text = request.form["boost"].strip() or "0"
+        if not re.fullmatch(r"\d{1,6}", text):
+            return "The boost must be a whole number of Connects."
+        boost = int(text) or None
+        most = int(config.load_filters()["apply"].get("max_boost", 150))
+        balance = (db.get_setting("connects") or {}).get("balance")
+        if boost and boost > most:
+            return f"A boost of {boost} is over your limit of {most} Connects. You can change the limit under Rules."
+        if boost and balance is not None and boost >= balance:
+            return f"You have {balance} Connects, which isn't enough to boost with {boost}."
     answers = db.answers_of(app)
     for i, item in enumerate(answers):
         item["answer"] = request.form.get(f"answer_{i}", item["answer"]).replace("\r\n", "\n").strip()
-    db.update_application(app["job_id"], letter=letter, bid=bid, answers=json.dumps(answers))
+    db.update_application(app["job_id"], letter=letter, bid=bid, boost=boost, answers=json.dumps(answers))
     return None
 
 
@@ -124,7 +137,7 @@ button.go{background:#108a00;border-color:#108a00;color:#fff}a{color:#0b6e00}sum
 <textarea id="a{{ loop.index0 }}" name="answer_{{ loop.index0 }}" rows="5">{{ a.answer }}</textarea>{% endfor %}
 <div class="row"><button class="go" name="action" value="apply">Approve and send</button>
 <button name="action" value="save">Save only</button><button name="action" value="skip">Skip this job</button></div>
-<p class="hint">Approve sends the proposal to the client and spends Connects.</p>
+<p class="hint">Approve sends the proposal to the client and spends Connects.{% if app.boost %} That includes the boost of {{ app.boost }} Connects you set in the portal.{% endif %}</p>
 </form>
 <script>const t=document.getElementById('letter'),c=document.getElementById('count');t.addEventListener('input',()=>{c.textContent=t.value.length});</script>
 {% else %}<label>Cover letter</label><div class="desc">{{ app.letter }}</div>

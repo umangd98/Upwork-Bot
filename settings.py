@@ -81,6 +81,9 @@ FILTERS = [
     ]),
     ("Letters and sending", [
         Field("apply.hourly_bid", "Hourly bid", "number", "Never above the job's top rate.", low=5, high=500, unit="$/hr"),
+        Field("apply.max_boost", "Largest boost on one proposal", "number",
+              "Stops a typing mistake from spending too much. Only you place boosts, auto-apply never does.",
+              high=1000, unit="Connects"),
         Field("apply.daily_cap", "Most proposals the bot sends in 24 hours", "number", low=1, high=50),
         Field("apply.max_drafts_per_day", "Most letters the bot writes in 24 hours", "number",
               "Each one costs a little on your Anthropic account. Letters you ask for don't count.", high=200),

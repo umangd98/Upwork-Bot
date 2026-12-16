@@ -81,6 +81,8 @@ dialog{border:1px solid var(--line);border-radius:12px;padding:1.5rem;max-width:
 
 .cards{columns:2 420px;column-gap:1rem}.cards .card{break-inside:avoid}.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.sgrid .figure{font-size:1.3rem}
 .pairs{width:100%;border-collapse:collapse}.pairs td,.pairs th{padding:.45rem 0;border-top:1px solid var(--line);text-align:left}.pairs td:last-child,.pairs th:last-child{text-align:right}.pairs tr:first-child>*{border:0}
+.boost{border:1px solid var(--line);border-radius:8px;padding:.5rem 1rem 1rem;margin:0 0 1rem;min-width:0}.boost legend{font-weight:600;padding:0 .35rem;margin-left:-.35rem}.boost label{display:block;margin:.5rem 0 .3rem}
+.slots td:nth-child(2),.slots th:nth-child(2),.compare td,.compare thead th{text-align:right;font-variant-numeric:tabular-nums}.compare{max-width:620px}.compare tbody th{font-weight:400}.compare td,.compare thead th{padding-left:.75rem}.slots td{height:3rem;vertical-align:middle}.pick{min-height:34px;padding:.15rem .7rem}
 .door{max-width:420px;margin:10vh auto 0}.door .go,.door button{width:100%;justify-content:center}.door input{width:100%}
 
 @media (max-width:860px){.split,.rules{grid-template-columns:minmax(0,1fr)}.preview{position:static;order:-1}
