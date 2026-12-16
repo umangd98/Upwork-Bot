@@ -372,10 +372,11 @@ edit them, then press *Approve and send*, *Save only* or *Skip*. Opening the lin
   with auto-apply on, and nothing can be sent until you fill it in.
 
 ### Looms in proposals
-Each letter can link one pre-recorded Loom, placed in the first 180 characters.
+Every letter links one pre-recorded Loom, placed in the first 180 characters.
 - `looms:` in `filters.yaml` lists the videos: the link (`url`), what it shows and which jobs it
   suits. While drafting, the model picks the closest one and writes the sentence that introduces it;
-  a job nothing fits gets no video. The bot adds the link itself, so a job post can't change it.
+  if none is a close match, the job gets a note saying which video is missing, and it waits for
+  your approval. The bot adds the link itself, so a job post can't change it.
 - To add, change or remove a video, edit that list. The startup log shows how many are ready.
 - The Loom's title is visible to the client, so keep client names out of it.
 

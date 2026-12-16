@@ -63,10 +63,12 @@ class TestDraftLimits(unittest.TestCase):
         result, calls = self.draft({"cover_letter": "I\u2019d love to streamline this. Top Rated on Upwork."}, {})
         self.assertIn("i'd love to, streamlin, top rated", calls[1]["messages"][-1]["content"])
         self.assertEqual(result["notes"], [])
-        _, calls = self.draft({"loom": None, "cover_letter": "I can do this."}, {})
+        _, calls = self.draft({"loom_line": "I can do this"}, {})
         self.assertIn("starts with 'I'", calls[1]["messages"][-1]["content"])
-        _, calls = self.draft({"loom": None, "cover_letter": "It\u2019s doable."})
+        _, calls = self.draft({"loom_line": "It\u2019s doable"})
         self.assertEqual(len(calls), 1)
+        _, calls = self.draft({"loom": None}, {})
+        self.assertIn("No video was chosen", calls[1]["messages"][-1]["content"])
 
     def test_arrows_never_go_out(self):
         result, _ = self.draft({"cover_letter": "Lead $\\rightarrow$ call \u2192 deal -> done"})

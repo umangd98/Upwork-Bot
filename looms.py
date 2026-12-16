@@ -2,7 +2,8 @@
 looms.py — Picks one pre-recorded Loom for a proposal.
 
 `looms:` in filters.yaml holds each video: its link, what it shows, which jobs it suits.
-A video without a valid link is never offered to the model.
+A video without a valid link is never offered to the model. Every letter gets one: if the
+model doesn't choose, the first in the list is used, and you are told when none is a close match.
 
 The model only names a video key and writes the sentence that introduces it; the link
 itself is always added here, so it can never be invented or changed by a job post.
@@ -14,22 +15,26 @@ import re
 logger = logging.getLogger(__name__)
 
 LINK_WITHIN = 180   # the whole link must sit inside the letter's first 180 characters
-DEFAULT_LINE = "Here's a short video of something similar we worked on"
+DEFAULT_LINE = "Hey there, here's a short video of something we've worked on"
 _LINK = re.compile(r"https://www\.loom\.com/share/[0-9a-f]{32}")
 
 _INSTRUCTIONS = """
 --- VIDEOS ---
-We have ready-made walkthrough videos. Add two more keys to the JSON object:
-  "loom": the key of the ONE video below closest to this client's problem, or null,
-  "loom_line": one short sentence that introduces it
-Choosing: match the problem, not just the industry or the tool. A near match is fine if
-the client would see their own situation in it. Use null when the link would be a stretch.
+We have ready-made walkthrough videos and EVERY letter links one. Add three more keys to the JSON:
+  "loom": the key of the ONE video below closest to this client's problem, never null,
+  "loom_line": one short sentence that introduces it,
+  "loom_gap": "" if the client would see their own situation in that video. If none of them is
+              really close, a few words on what a better video would show, such as
+              "an AI phone agent taking calls". This is a note for us, not for the client.
+Choosing: match the problem, not just the industry or the tool. For a general AI, agent or
+automation job pick one where AI does the work and a person checks it. When nothing is close,
+still pick the nearest, and let loom_line say plainly what the video shows. Don't call it
+similar or related to their project when it isn't.
 loom_line is the very first line of the letter, and the link is added straight after it. Keep it
 under 110 characters INCLUDING any greeting or "start with the word X" the post asks for. Name
 their problem in plain words and lead into the video. Then cover_letter carries on below the
-link: no second greeting, and don't repeat the line. With loom null, skip loom_line and put
-the greeting and hook in cover_letter. The video was NOT recorded for this client, so never say or hint that it was. Describe it only as
-below, and claim no results or status that isn't written there. This also applies to
+link: no second greeting, and don't repeat the line. The video was NOT recorded for this
+client, so never say or hint that it was. Describe it only as below, and claim no results or status that isn't written there. This also applies to
 projects the guide says not to claim: you may introduce the video, but keep that project
 out of the letter itself. No link and no colon at the end; the link is added for you.
 Do not mention a video or a link inside cover_letter.
@@ -47,6 +52,17 @@ def available(filters: dict) -> dict[str, dict]:
         else:
             logger.warning("Loom '%s' has no valid https://www.loom.com/share/<id> url; skipping it.", key)
     return found
+
+
+def chosen(key, filters: dict) -> str | None:
+    """The key as it is in filters.yaml, or None if the model didn't name a video we have."""
+    key = key.strip().lower() if isinstance(key, str) else None
+    return key if key in available(filters) else None
+
+
+def fallback(filters: dict) -> str | None:
+    """The first video in filters.yaml, for when the model names none."""
+    return next(iter(available(filters)), None)
 
 
 def instructions(filters: dict) -> str:

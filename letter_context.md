@@ -27,7 +27,7 @@ No credentials line (no "Top Rated", no contract counts): clients see those on t
 ## Structure (whole letter 600 to 700 characters at most, link included; shorter is fine)
 1. Start with value: their main problem and that we can sort it out. Never start with "I".
 2. One or two real examples from the list below, one or two short sentences each, with the
-   result if the list gives one. If a video is linked, the first example is that video.
+   result if the list gives one. A video is always linked; when it fits the job, it is the first example.
 3. What we'd do first for them, using a real detail from the post.
 4. One short question that makes them think about their goal or next step.
 5. A friendly invite to message or jump on a quick call.

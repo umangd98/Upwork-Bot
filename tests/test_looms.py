@@ -80,8 +80,25 @@ class TestDraft(unittest.TestCase):
         self.assertIn("--- VIDEOS ---", system)
         self.assertIn(f"A stock system we built: {B}", result["cover_letter"])
 
-    def test_draft_without_video(self):
-        self.assertEqual(self.draft(loom=None)[0]["cover_letter"], LETTER)
+    def test_a_letter_never_goes_out_without_a_video(self):
+        for loom in (None, "", "nope", ["stock"]):
+            result, _ = self.draft(loom=loom, loom_line="About some other video")
+            self.assertTrue(result["cover_letter"].startswith(f"{looms.DEFAULT_LINE}: {A}"))
+            self.assertIn("No video was chosen", result["notes"][0])        # and it waits for you
+        self.assertIn(B, self.draft(loom=" Stock ", loom_line="A stock system")[0]["cover_letter"])
+
+    def test_a_weak_match_is_linked_but_you_are_told(self):
+        result, _ = self.draft(loom="stock", loom_line="A stock system we built", loom_gap="an AI phone agent.")
+        self.assertIn(B, result["cover_letter"])
+        self.assertEqual(len(result["notes"]), 1)
+        self.assertIn("A better one would show: an AI phone agent.", result["notes"][0])
+        self.assertNotIn("phone agent", result["cover_letter"])
+        self.assertEqual(self.draft(loom="stock", loom_line="A stock system we built", loom_gap="")[0]["notes"], [])
+
+    def test_no_videos_at_all_leaves_the_letter_alone(self):
+        with mock.patch.dict(FILTERS, {"looms": {}}):
+            result, _ = self.draft(loom=None)
+        self.assertEqual((result["cover_letter"], result["notes"]), (LETTER, []))
 
 
 if __name__ == "__main__":

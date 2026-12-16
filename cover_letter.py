@@ -145,7 +145,9 @@ def _answers(rows, questions: list[str] | None = None) -> list[dict]:
 def _build(reply: dict, job: dict, filters: dict) -> tuple[str, list[dict], list[dict]]:
     """(letter with its Loom, screening answers, answers to questions in the post)."""
     body = _clean(reply.get("cover_letter"))
-    letter = looms.add_to_letter(body, reply.get("loom"), _clean(reply.get("loom_line")), filters)
+    video = looms.chosen(reply.get("loom"), filters)
+    line = _clean(reply.get("loom_line")) if video else ""      # a line about another video won't do
+    letter = looms.add_to_letter(body, video or looms.fallback(filters), line, filters)
     return (letter, _answers(reply.get("screening_answers"), job.get("screening_questions") or []),
             _answers(reply.get("post_answers")))
 
@@ -156,8 +158,11 @@ def _problems(reply: dict, letter: str, answers: list[dict], filters: dict) -> l
     if len(letter) > LETTER_MAX:
         out.append(f"The letter is {len(letter)} characters with the opening line and link; "
                    f"the limit is {LETTER_MAX}.")
-    video = looms.available(filters).get(reply.get("loom")) if isinstance(reply.get("loom"), str) else None
+    videos = looms.available(filters)
+    video = videos.get(looms.chosen(reply.get("loom"), filters))
     line = _clean(reply.get("loom_line"))
+    if videos and not video:
+        out.append(f"No video was chosen, so the general one is linked. \"loom\" must be one of: {', '.join(videos)}.")
     if video and len(line) > looms.max_line(video["url"]):
         out.append(f"loom_line is {len(line)} characters; the limit is 110.")
     found = sorted({m.lower() for m in _CLICHES.findall(letter.replace("\u2019", "'"))})
@@ -177,7 +182,7 @@ def draft(job: dict, filters: dict) -> dict:
     Return {"apply": bool, "skip_reason": str, "estimated_weeks": float, "cover_letter": str,
             "answers": [{question, answer, needs}],   # Upwork's own screening questions
             "notes": [str]}                           # why a person should look before sending
-    The letter opens with the matching Loom, if one fits (looms.py), and ends with answers to
+    The letter opens with the closest Loom (looms.py) and ends with answers to
     any questions asked in the post. Raises on API/parse failure so the caller can retry.
     """
     if not config.ANTHROPIC_API_KEY:
@@ -208,6 +213,10 @@ def draft(job: dict, filters: dict) -> dict:
     result["cover_letter"] = letter
     result["answers"] = answers
     needs = [a["needs"] for a in answers + post_answers if a["needs"]]
+    gap = _clean(result.get("loom_gap")).rstrip(".")[:150]
+    if gap and looms.chosen(result.get("loom"), filters):
+        problems.append(f"None of your Looms is a close match, so the nearest one is linked. "
+                        f"A better one would show: {gap}.")
     result["notes"] = problems + ([NEEDS_NOTE + " " + "; ".join(needs)] if needs else [])
 
     # Deterministic tier gate: the model's time estimate vs. what the budget buys.
