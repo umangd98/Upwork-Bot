@@ -35,8 +35,8 @@ class TestLibrary(unittest.TestCase):
 
     def test_shipped_videos_are_complete(self):
         shipped = config.load_filters()
-        self.assertEqual(len(looms.available(shipped)), 9)
-        self.assertEqual(len({i["url"] for i in shipped["looms"].values()}), 9)
+        self.assertEqual(len(looms.available(shipped)), 10)
+        self.assertEqual(len({i["url"] for i in shipped["looms"].values()}), 10)
         for info in shipped["looms"].values():
             self.assertEqual(set(info), {"url", "shows", "good_for"})
 

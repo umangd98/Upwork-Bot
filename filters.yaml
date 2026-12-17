@@ -232,6 +232,17 @@ looms:
     good_for: >-
       Marketing agencies, client reporting, analytics dashboards, Google Analytics or
       Search Console data, SEO, ads reporting, AI summaries of numbers.
+  voice_agent:
+    url: https://www.loom.com/share/1edd5fad7fdd47f2acf8d47dae35063b
+    shows: >-
+      An AI phone agent we built for pharmacies, shown with example calls: it picks up,
+      handles routine requests like refills, and passes medical questions to a pharmacist.
+      When it calls out and nobody answers, it tries again and then sends a text. It books
+      callbacks within opening hours. Runs on Twilio, Retell and OpenAI.
+    good_for: >-
+      The pick for any voice AI or phone job: inbound or outbound calls, AI receptionists,
+      call centres, appointment booking and reminders, missed calls, callbacks, text
+      follow-up, IVR, Retell, Vapi, Twilio, ElevenLabs, healthcare and clinics.
 
 # -------------------------------------------------------------------
 # PAGINATION

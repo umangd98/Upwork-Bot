@@ -25,7 +25,7 @@ We have ready-made walkthrough videos and EVERY letter links one. Add three more
   "loom_line": one short sentence that introduces it,
   "loom_gap": "" if the client would see their own situation in that video. If none of them is
               really close, a few words on what a better video would show, such as
-              "an AI phone agent taking calls". This is a note for us, not for the client.
+              "a CRM being set up from scratch". This is a note for us, not for the client.
 Choosing: match the problem, not just the industry or the tool. For a general AI, agent or
 automation job pick one where AI does the work and a person checks it. When nothing is close,
 still pick the nearest, and let loom_line say plainly what the video shows. Don't call it
