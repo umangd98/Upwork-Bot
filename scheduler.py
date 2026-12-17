@@ -17,6 +17,7 @@ import config
 import db
 import filters
 import heartbeat
+import memory
 import notifier
 import pipeline
 import profile_metrics
@@ -109,9 +110,10 @@ def metrics_cycle() -> None:
 
 
 def account_cycle() -> None:
-    """Copy our proposals and Connects from Upwork for the portal. Best effort."""
+    """Copy our proposals and Connects from Upwork for the portal, and learn from new letters. Best effort."""
     account.sync_proposals()
     account.sync_connects()
+    memory.learn_if_due()
 
 
 def _job_listener(event):

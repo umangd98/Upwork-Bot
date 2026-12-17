@@ -25,6 +25,7 @@ import details
 import events
 import filters as job_filters
 import heartbeat
+import memory
 import pipeline
 import review
 import scheduler
@@ -210,7 +211,8 @@ def add_job():
     if not job_id:
         flash("That doesn't look like an Upwork job link.", "error")
         return redirect(url_for("portal.jobs"))
-    if not db.get_job(job_id):
+    row = db.get_job(job_id)
+    if not row:
         try:
             posting = details.fetch(job_id)
         except Exception as exc:
@@ -220,6 +222,9 @@ def add_job():
         db.save_jobs([found])
         db.save_details(job_id, details.summary(posting))
         db.mark_notified([job_id])      # you decide about this one, the bot leaves it alone
+        row = db.get_job(job_id)
+    if not row["proposal_status"] and not db.get_application(job_id):
+        _start_letter(job_id, row)      # a pasted job is one you want a letter for
     return _to_job(job_id)
 
 
@@ -244,6 +249,15 @@ def _write_letter(job_id: str, job: dict) -> None:
             _drafting.discard(job_id)
 
 
+def _start_letter(job_id: str, row: dict) -> None:
+    with _draft_lock:
+        start = job_id not in _drafting
+        _drafting.add(job_id)
+    if start:
+        db.hide_job(job_id, False)
+        threading.Thread(target=_write_letter, args=(job_id, json.loads(row["job_json"])), daemon=True).start()
+
+
 @portal.post("/jobs/<job_id>/draft")
 @access.required
 def draft(job_id):
@@ -252,12 +266,7 @@ def draft(job_id):
     if row["proposal_status"] or (app and app["status"] not in ("pending", "failed", "skipped")):
         flash("You already applied to this job.", "error")
         return _to_job(job_id)
-    with _draft_lock:
-        start = job_id not in _drafting
-        _drafting.add(job_id)
-    if start:
-        db.hide_job(job_id, False)
-        threading.Thread(target=_write_letter, args=(job_id, json.loads(row["job_json"])), daemon=True).start()
+    _start_letter(job_id, row)
     return _to_job(job_id)
 
 
@@ -355,6 +364,71 @@ def sync():
     if not error:       # the page itself shows why an update failed
         flash("Updated from Upwork.")
     return redirect(url_for(target))
+
+
+# ---------------------------------------------------------------------------
+# Memory
+# ---------------------------------------------------------------------------
+
+@portal.get("/memory")
+@access.required
+def memory_view():
+    notes = [{**n, "known": bool(n["source"].get("job_id")) and bool(db.known_jobs([n["source"]["job_id"]]))}
+             for n in db.notes()]
+    return render_template("memory.html", page="memory", kinds=memory.KINDS, notes=notes, info=memory.status(),
+                           learning=memory.is_learning(), hours=memory.EVERY_HOURS, max_note=memory.MAX_NOTE,
+                           max_told=memory.MAX_TOLD, waiting=len(db.get_setting("memory_inbox") or []))
+
+
+@portal.post("/memory/teach")
+@access.required
+def memory_teach():
+    text = request.form.get("text", "").replace("\r\n", "\n").strip()
+    if not text:
+        flash("Type or paste something first.", "error")
+    elif len(text) > memory.MAX_TOLD:
+        flash(f"That's {len(text):,} characters. Send it in parts of at most {memory.MAX_TOLD:,}.", "error")
+    else:
+        memory.teach(text)
+        memory.learn_in_background()
+        flash("Got it. The notes show up here in about a minute.")
+    return redirect(url_for("portal.memory_view"))
+
+
+@portal.post("/memory/learn")
+@access.required
+def memory_learn():
+    memory.learn_in_background()
+    flash("Going through your recent letters now. This can take a few minutes.")
+    return redirect(url_for("portal.memory_view"))
+
+
+@portal.get("/memory/learning")
+@access.required
+def memory_learning():
+    return jsonify(learning=memory.is_learning())
+
+
+@portal.post("/memory/<note_id>")
+@access.required
+def memory_note(note_id):
+    note = next((n for n in db.notes() if n["note_id"] == note_id), None)
+    if not note:
+        flash("That note has changed in the meantime.", "error")
+        return redirect(url_for("portal.memory_view"))
+    action, text = request.form.get("action"), " ".join(request.form.get("text", note["text"]).split())
+    if action == "remove":
+        db.update_note(note_id, state="off", yours=1)
+        flash("Removed. The bot won't use it or learn it again.")
+    elif action in ("save", "use"):
+        if not text or len(text) > memory.MAX_NOTE:
+            flash(f"A note needs 1 to {memory.MAX_NOTE} characters.", "error")
+        else:
+            db.update_note(note_id, text=text, state="on", yours=1, why=None)
+            flash("Saved. New letters use it from now on.")
+    else:
+        abort(400)
+    return redirect(url_for("portal.memory_view"))
 
 
 # ---------------------------------------------------------------------------

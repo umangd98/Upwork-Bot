@@ -25,7 +25,7 @@
 {% if note %}<p class="note warn">{{ note }}</p>{% endif %}
 {% if missing %}<div class="note warn">Needs your answer before it can be sent:<ul>{% for m in missing %}<li>{{ m }}</li>{% endfor %}</ul></div>{% endif %}
 <form method="post" action="{{ url_for('portal.letter', job_id=row.job_id) }}" id="proposal">
-<div class="field"><label for="letter">Cover letter</label><textarea id="letter" name="letter" rows="15" maxlength="{{ max_letter }}">{{ app.letter }}</textarea><p class="hint"><span id="count">{{ app.letter | length }}</span> characters</p></div>
+<div class="field"><label for="letter">Cover letter</label><textarea id="letter" name="letter" rows="15" maxlength="{{ max_letter }}">{{ app.letter }}</textarea><p class="hint"><span id="count">{{ app.letter | length }}</span> characters. The bot learns from what you change here, see <a href="{{ url_for('portal.memory_view') }}">Memory</a>.</p></div>
 {% for a in answers %}<div class="field"><label for="a{{ loop.index0 }}">{{ a.question }}</label><textarea id="a{{ loop.index0 }}" name="answer_{{ loop.index0 }}" rows="4">{{ a.answer }}</textarea>{% if a.needs %}<p class="hint">Missing: {{ a.needs }}</p>{% endif %}</div>{% endfor %}
 <div class="field"><label for="bid">Your bid</label><span class="unit">$ <input id="bid" name="bid" inputmode="decimal" value="{{ '%g' | format(app.bid or 0) if (app.bid or 0) < 100000 else app.bid }}"> {{ "in total" if row.job.amount and row.job.amount.rawValue | float > 0 else "per hour" }}</span></div>
 <fieldset class="boost"><legend>Boost (optional)</legend>{{ boost_table() }}

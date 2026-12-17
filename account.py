@@ -31,7 +31,7 @@ _PROPOSALS = """
 query Proposals($filter: VendorProposalFilter!, $sort: VendorProposalSortAttribute!, $pagination: Pagination!) {
   vendorProposals(filter: $filter, sortAttribute: $sort, pagination: $pagination) {
     edges { node {
-      id viewedByClient proposalCoverLetter
+      id viewedByClient proposalCoverLetter%s
       marketplaceJobPosting { id content { title } }
       terms { chargeRate { rawValue } connectsBid }
       auditDetails { createdDateTime { rawValue } }
@@ -40,6 +40,11 @@ query Proposals($filter: VendorProposalFilter!, $sort: VendorProposalSortAttribu
   }
 }
 """
+
+# Our answers to the client's questions, to learn from (memory.py). Upwork refuses the whole request
+# if the app key may not read a field, so this one is left out when that happens.
+_ANSWERS = " questionsAnswers { question answer }"
+_answers_refused = False
 
 _BALANCE = "query { connectsSummary { connectsBalance connectsBalanceFree connectsBalancePaid } }"
 
@@ -79,6 +84,20 @@ def _result(name: str, error: str | None, **extra) -> None:
                           "checked_at": datetime.now(timezone.utc).isoformat()})
 
 
+def _proposals_page(client, variables: dict) -> dict:
+    global _answers_refused
+    if not _answers_refused:
+        try:
+            return _data(execute_graphql(client, _PROPOSALS % _ANSWERS, variables), "vendorProposals")
+        except RuntimeError as exc:
+            first = exc
+    data = _data(execute_graphql(client, _PROPOSALS % "", variables), "vendorProposals")
+    if not _answers_refused:    # it works without them, so they were the problem
+        logger.warning("Upwork won't share our answers to clients' questions: %s", first)
+        _answers_refused = True
+    return data
+
+
 def parse_proposal(node: dict, status: str) -> dict:
     job, terms = node.get("marketplaceJobPosting") or {}, node.get("terms") or {}
     millis = _number(((node.get("auditDetails") or {}).get("createdDateTime") or {}).get("rawValue"))
@@ -87,6 +106,8 @@ def parse_proposal(node: dict, status: str) -> dict:
         "title": (job.get("content") or {}).get("title") or "(untitled)",
         "rate": _number((terms.get("chargeRate") or {}).get("rawValue")), "boost": terms.get("connectsBid"),
         "viewed": node.get("viewedByClient"), "letter": node.get("proposalCoverLetter"),
+        "answers": [{"question": a.get("question") or "", "answer": a.get("answer") or ""}
+                    for a in node.get("questionsAnswers") or [] if a] if "questionsAnswers" in node else None,
         "sent_at": datetime.fromtimestamp(millis / 1000, timezone.utc).isoformat() if millis else None,
     }
 
@@ -99,9 +120,9 @@ def sync_proposals() -> str | None:
         for status in STATUS_LABELS:
             cursor = None
             for _ in range(MAX_PAGES):
-                data = _data(execute_graphql(client, _PROPOSALS, {
+                data = _proposals_page(client, {
                     "filter": {**applied_jobs._base_filter(), "status_eq": status}, "sort": applied_jobs.SORT,
-                    "pagination": {"first": PAGE, **({"after": cursor} if cursor else {})}}), "vendorProposals")
+                    "pagination": {"first": PAGE, **({"after": cursor} if cursor else {})}})
                 db.save_proposals([parse_proposal(e["node"], status) for e in data.get("edges") or []
                                    if (e or {}).get("node")])
                 info = data.get("pageInfo") or {}

@@ -4,7 +4,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div><a class="brand" href="{{ url_for('portal.overview') }}">Job desk</a>
 <nav aria-label="Main">{% for key, name, link in [("overview","Overview",url_for("portal.overview")),("jobs","Jobs",url_for("portal.jobs")),
-("applied","Applied",url_for("portal.applied")),("connects","Connects",url_for("portal.connects")),("rules","Rules",url_for("portal.rules")),
+("applied","Applied",url_for("portal.applied")),("connects","Connects",url_for("portal.connects")),("memory","Memory",url_for("portal.memory_view")),("rules","Rules",url_for("portal.rules")),
 ("metrics","Profile",url_for("metrics_view"))] %}<a href="{{ link }}"{% if page == key %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
 <form method="post" action="{{ url_for('access.signout') }}"><button class="plain">Sign out</button></form></div></header>
 <main id="main">

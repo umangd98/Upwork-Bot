@@ -11,6 +11,7 @@ import logging
 import re
 import sqlite3
 import threading
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import config
@@ -38,7 +39,8 @@ _SCHEMA = [
     created_at  TEXT NOT NULL,
     applied_at  TEXT,
     answers     TEXT,               -- JSON [{question, answer, needs}] for screening questions
-    boost       INTEGER             -- Connects you chose to boost with, on top of the cost of applying
+    boost       INTEGER,            -- Connects you chose to boost with, on top of the cost of applying
+    draft       TEXT                -- JSON {letter, answers} as the bot wrote it, to learn from your edits
 )""",
     # Every job the search found, including the ones the filters turned down (and why).
     """CREATE TABLE IF NOT EXISTS jobs (
@@ -68,7 +70,8 @@ _SCHEMA = [
     viewed      INTEGER,
     letter      TEXT,
     sent_at     TEXT,
-    synced_at   TEXT NOT NULL
+    synced_at   TEXT NOT NULL,
+    answers     TEXT                -- JSON [{question, answer}]
 )""",
     "CREATE INDEX IF NOT EXISTS idx_proposals_job ON proposals (job_id)",
     """CREATE TABLE IF NOT EXISTS settings (
@@ -76,11 +79,24 @@ _SCHEMA = [
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 )""",
+    # What the bot learned from your own letters (memory.py).
+    """CREATE TABLE IF NOT EXISTS memory (
+    note_id    TEXT PRIMARY KEY,
+    kind       TEXT NOT NULL,       -- project | fact | style
+    text       TEXT NOT NULL,
+    state      TEXT NOT NULL,       -- on | check (waits for your OK) | off (you removed it)
+    yours      INTEGER NOT NULL DEFAULT 0,  -- you wrote or confirmed it, so the bot won't change it
+    source     TEXT,                -- JSON {job_id, title}
+    why        TEXT,                -- what there is to check
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)""",
 ]
 
 
 # Columns added after the first version, for databases that already exist.
-_ADDED = [("applications", "answers", "TEXT"), ("applications", "boost", "INTEGER"), ("jobs", "boosts", "TEXT")]
+_ADDED = [("applications", "answers", "TEXT"), ("applications", "boost", "INTEGER"), ("jobs", "boosts", "TEXT"),
+          ("applications", "draft", "TEXT"), ("proposals", "answers", "TEXT")]
 
 
 class _Postgres:
@@ -253,12 +269,17 @@ def get_application(job_id: str) -> dict | None:
 
 
 _UPDATABLE = {"status", "letter", "bid", "slack_ts", "slack_channel",
-              "proposal_id", "error", "applied_at", "mode", "answers", "boost"}
+              "proposal_id", "error", "applied_at", "mode", "answers", "boost", "draft"}
 
 
 def answers_of(app: dict) -> list[dict]:
     """Screening questions of a stored application: [{question, answer, needs}]."""
     return json.loads(app.get("answers") or "[]")
+
+
+def as_draft(letter: str, answers: list[dict]) -> str:
+    """What the bot wrote, kept next to your version of it."""
+    return json.dumps({"letter": letter, "answers": answers})
 
 
 def update_application(job_id: str, **fields) -> None:
@@ -410,12 +431,13 @@ def unclaim(job_id: str) -> None:
 
 def save_draft(job: dict, letter: str, bid: float, answers: list[dict], note: str | None) -> None:
     """Store a letter written on request from the portal, replacing an earlier skipped draft."""
-    _run("INSERT INTO applications (job_id, status, mode, title, job_json, letter, bid, answers, error, created_at) "
-         "VALUES (?, 'pending', 'approval', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (job_id) DO UPDATE SET "
+    _run("INSERT INTO applications (job_id, status, mode, title, job_json, letter, bid, answers, draft, error, created_at) "
+         "VALUES (?, 'pending', 'approval', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (job_id) DO UPDATE SET "
          "status = 'pending', mode = 'approval', job_json = excluded.job_json, letter = excluded.letter, "
-         "bid = excluded.bid, answers = excluded.answers, error = excluded.error "
+         "bid = excluded.bid, answers = excluded.answers, draft = excluded.draft, error = excluded.error "
          "WHERE applications.status IN ('pending', 'skipped', 'failed')",
-         (job["id"], job.get("title", ""), json.dumps(job), letter, bid, json.dumps(answers), note, _now()))
+         (job["id"], job.get("title", ""), json.dumps(job), letter, bid, json.dumps(answers),
+          as_draft(letter, answers), note, _now()))
 
 
 # ---------------------------------------------------------------------------
@@ -594,12 +616,14 @@ def save_proposals(rows: list[dict]) -> None:
     conn = _connect()
     try:
         conn.executemany(
-            "INSERT INTO proposals (proposal_id, job_id, title, status, rate, boost, viewed, letter, sent_at, synced_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (proposal_id) DO UPDATE SET status = excluded.status, "
+            "INSERT INTO proposals (proposal_id, job_id, title, status, rate, boost, viewed, letter, sent_at, synced_at, "
+            "answers) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (proposal_id) DO UPDATE SET status = excluded.status, "
             "title = excluded.title, rate = excluded.rate, boost = excluded.boost, viewed = excluded.viewed, "
-            "letter = COALESCE(excluded.letter, proposals.letter), synced_at = excluded.synced_at",
+            "letter = COALESCE(excluded.letter, proposals.letter), "
+            "answers = COALESCE(excluded.answers, proposals.answers), synced_at = excluded.synced_at",
             [(p["proposal_id"], p["job_id"], p["title"], p["status"], p.get("rate"), p.get("boost"),
-              None if p.get("viewed") is None else int(p["viewed"]), p.get("letter"), p.get("sent_at"), now)
+              None if p.get("viewed") is None else int(p["viewed"]), p.get("letter"), p.get("sent_at"), now,
+              None if p.get("answers") is None else json.dumps(p["answers"]))
              for p in rows])
         conn.commit()
     finally:
@@ -617,3 +641,48 @@ def proposals_for(job_id: str) -> list[dict]:
 def proposals_since(hours: int) -> int:
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     return int(_rows("SELECT COUNT(*) AS n FROM proposals WHERE sent_at >= ?", (cutoff,))[0]["n"])
+
+
+# ---------------------------------------------------------------------------
+# Memory (what the bot learned from your own letters)
+# ---------------------------------------------------------------------------
+
+def sent_letters(limit: int) -> list[dict]:
+    """The latest letters that went out, as Upwork or the bot has them, next to the bot's own draft if
+    it wrote one. Upwork's copy wins: it also has what you changed there."""
+    rows = _rows(
+        "SELECT p.job_id, p.title, p.sent_at, p.letter, a.letter AS bot_letter, a.draft, COALESCE(p.answers, a.answers) AS answers FROM proposals p "
+        "LEFT JOIN applications a ON a.job_id = p.job_id WHERE COALESCE(p.letter, '') != '' "
+        "ORDER BY p.sent_at DESC LIMIT ?", (limit,))
+    listed = {r["job_id"] for r in rows}
+    rows += [r for r in _rows(
+        "SELECT job_id, title, applied_at AS sent_at, letter, letter AS bot_letter, draft, answers FROM applications "
+        "WHERE status = 'applied' AND COALESCE(letter, '') != '' ORDER BY applied_at DESC LIMIT ?", (limit,))
+        if r["job_id"] not in listed]
+    return sorted(rows, key=lambda r: r["sent_at"] or "", reverse=True)[:limit]
+
+
+def notes(state: str | None = None) -> list[dict]:
+    rows = _rows("SELECT * FROM memory ORDER BY updated_at DESC, note_id")
+    return [{**r, "source": json.loads(r["source"] or "{}")} for r in rows if state in (None, r["state"])]
+
+
+def add_note(kind: str, text: str, state: str = "on", source: dict | None = None, why: str | None = None) -> str:
+    note_id = uuid.uuid4().hex[:8]
+    _run("INSERT INTO memory (note_id, kind, text, state, yours, source, why, created_at, updated_at) "
+         "VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)",
+         (note_id, kind, text, state, json.dumps(source or {}), why, _now(), _now()))
+    return note_id
+
+
+def update_note(note_id: str, **fields) -> None:
+    if set(fields) - {"text", "state", "yours", "source", "why"}:
+        raise ValueError(f"Cannot update fields: {set(fields)}")
+    if "source" in fields:
+        fields["source"] = json.dumps(fields["source"])
+    sets = "".join(f"{k} = ?, " for k in fields)
+    _run(f"UPDATE memory SET {sets}updated_at = ? WHERE note_id = ?", (*fields.values(), _now(), note_id))
+
+
+def delete_note(note_id: str) -> None:
+    _run("DELETE FROM memory WHERE note_id = ?", (note_id,))

@@ -25,6 +25,7 @@ The bot's own address is also a web portal, for reading, approving and managing 
 | A job | Description, client history, bids and interviews so far, the letter, answers, bid and boost. Write, save, send or skip |
 | Applied | Proposals on your Upwork account, whoever sent them, whether the client opened them, and whether boosting helps |
 | Connects | Balance and 30 days of use |
+| Memory | What the bot learned from your own letters. Correct it, remove notes, or tell it something new |
 | Rules | All filters with a live count of how many recent jobs would match, plus auto-apply and its limits |
 | Profile | The metrics Upwork reports about your profile |
 
@@ -139,6 +140,7 @@ This prints the authorization URL — visit it, authorize, then paste the full c
 ├── settings.py          # The rules you can change in the portal
 ├── account.py           # Copies our proposals and Connects from Upwork
 ├── boosts.py            # The top boosts on a job, and what your own boosts did
+├── memory.py            # Learns from your own letters, for the next ones
 ├── details.py           # Bids, interviews and questions of one job
 ├── scheduler.py         # APScheduler 10-min polling loop
 ├── lookup_skills.py     # Helper to discover Upwork skill slugs
@@ -370,6 +372,21 @@ edit them, then press *Approve and send*, *Save only* or *Skip*. Opening the lin
   with the proposal. Questions asked in the post itself are answered below the letter (on top of the 700).
 - The model must not guess. Anything it can't answer is left blank, the job needs your approval even
   with auto-apply on, and nothing can be sent until you fill it in.
+
+### Learning from your letters
+The bot keeps its own draft next to what was really sent. After copying proposals from Upwork it looks,
+at most every 6 hours, for letters it hasn't read yet (the latest 60, also ones you wrote elsewhere) and
+turns what is new into short notes: work and results, facts about you, and how you write. Every new letter
+is written with them. They live in the database, not in this repository.
+- Style is learned from your edits, from letters you wrote without the bot and from what you type on the
+  Memory page, never from the bot's own letters. It wins over the voice in `letter_context.md`.
+- Each note must quote your text, and its numbers must be in it. If not, or if work or a fact contradicts
+  `letter_context.md`, it waits under "Is this right?" and isn't used until you confirm it.
+- Notes you confirmed, changed or removed are never changed by the bot.
+- Without `DATABASE_URL` the notes are cleared on every deploy and learned again from Upwork.
+
+A letter you ask for ("Write a letter", or pasting a job link) is always written, also for a job the
+rules turned down. Doubts about the job are shown as a note above the letter.
 
 ### Looms in proposals
 Every letter links one pre-recorded Loom, placed in the first 180 characters.

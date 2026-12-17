@@ -68,6 +68,10 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:.4rem 1rem}dt{color:
 .check{display:flex;gap:.6rem;align-items:flex-start;margin-bottom:1rem}.check input{margin-top:.2rem;flex:none}.check label{display:block}
 dialog{border:1px solid var(--line);border-radius:12px;padding:1.5rem;max-width:440px;background:var(--surface);color:var(--ink)}dialog::backdrop{background:rgb(0 0 0/.45)}
 
+.notes{list-style:none;margin:0 0 1rem;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.notes li{padding:1rem 1.25rem;border-bottom:1px solid var(--line)}.notes li:last-child{border:0}.notes p{max-width:72ch;margin:0 0 .4rem;overflow-wrap:anywhere}.notes .tag{display:inline-block}
+.notes details{margin-top:.5rem}summary{cursor:pointer}.notes summary{color:var(--muted)}.notes details textarea{margin-top:.5rem}.sr{position:absolute;left:-999px}
+
 .scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .grid{width:100%;border-collapse:collapse}.grid th{text-align:left;font-size:.87rem;color:var(--muted);font-weight:600}
 .grid th,.grid td{padding:.7rem 1.1rem;border-bottom:1px solid var(--line);vertical-align:top}.grid tr:last-child td{border:0}

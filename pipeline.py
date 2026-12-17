@@ -354,11 +354,13 @@ def process_job(job: dict, filters: dict) -> bool:
         logger.info("Skipping '%s': %s", job.get("title"), draft.get("skip_reason"))
         db.add_application(job_id, mode, job.get("title", ""), job, draft["cover_letter"],
                            bid, status="skipped")
-        db.update_application(job_id, error=draft.get("skip_reason") or "model said skip")
+        db.update_application(job_id, error=draft.get("skip_reason") or "model said skip",
+                              draft=db.as_draft(draft["cover_letter"], draft.get("answers") or []))
         return True
 
     db.add_application(job_id, mode, job.get("title", ""), job, draft["cover_letter"], bid)
     db.update_application(job_id, answers=json.dumps(draft.get("answers") or []),
+                          draft=db.as_draft(draft["cover_letter"], draft.get("answers") or []),
                           error=" ".join(notes) or None)
     app = db.get_application(job_id)
     cap = int(cfg.get("daily_cap", 10))
@@ -378,10 +380,8 @@ def draft_on_request(job: dict, filters: dict) -> None:
     """Write a letter because you asked for it in the portal, also for a job the filters or the
     scope check turned down. It always waits for your approval. Raises if drafting fails."""
     job["screening_questions"] = screening.fetch(job["id"]) or []
-    draft = cover_letter.draft(job, filters)
+    draft = cover_letter.draft(job, filters, requested=True)
     notes = list(draft.get("notes") or [])
-    if not draft["apply"]:
-        notes.insert(0, f"The bot would have skipped this one: {draft.get('skip_reason') or 'not a good fit'}.")
     similar = applied_jobs.similar_applied(job.get("title"))
     if similar:
         notes.insert(0, f"You already applied to a job titled '{similar['title']}'. Check that this isn't a repost.")

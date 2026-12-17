@@ -61,7 +61,7 @@ class TestDraftLimits(unittest.TestCase):
 
     def test_template_phrases_are_sent_back(self):
         result, calls = self.draft({"cover_letter": "I\u2019d love to streamline this. Top Rated on Upwork."}, {})
-        self.assertIn("i'd love to, streamlin, top rated", calls[1]["messages"][-1]["content"])
+        self.assertIn("i'd love to, streamlin", calls[1]["messages"][-1]["content"])
         self.assertEqual(result["notes"], [])
         _, calls = self.draft({"loom_line": "I can do this"}, {})
         self.assertIn("starts with 'I'", calls[1]["messages"][-1]["content"])

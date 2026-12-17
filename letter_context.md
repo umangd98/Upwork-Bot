@@ -5,7 +5,6 @@ appended to this file at runtime and is gitignored.
 
 ## Who is applying
 AgileMorph Solutions, an automation + AI agency. The letter is signed "Sarvesh".
-No credentials line (no "Top Rated", no contract counts): clients see those on the profile.
 
 ## Voice: this is how Sarvesh really writes
 - Simple, natural English, like a quick message to someone he'd get along with. Contractions
@@ -75,13 +74,16 @@ Sarvesh
 - A referral program for a New York plumbing company, tracked inside their job software.
 - Sign-up and waitlist system inside Salesforce for a nonprofit network.
 - A healthcare document rule engine that saves analysts about an hour a day.
+- An operations platform for a restaurant group with several outlets: outlets request stock,
+  the central kitchen sends it, and each delivery is checked item by item. Staff run it themselves.
+- Shopify and QuickBooks connected together, an integration with an outside warehouse (3PL),
+  and AI that reads the data out of invoices.
 - Automation tools we work in: n8n, Make, Zapier, GoHighLevel, HubSpot, Airtable,
   Claude and OpenAI APIs, Python. For web apps: React, Next.js, Postgres.
 
 ## Do NOT claim
 - The cold-email system is still in progress.
-- The restaurant operations platform was planned only, never built.
-- No QuickBooks, Telegram, Teachable, Hermes Agent or SharePoint experience.
+- No Telegram, Teachable, Hermes Agent or SharePoint experience.
 - No tutoring, mentoring or coaching work.
 
 ## Pricing and timing (the user's rule)

@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block title %}Memory{% endblock %}
+{% macro origin(n) %}{% if n.source.title %}From your proposal for {% if n.known %}<a href="{{ url_for('portal.job', job_id=n.source.job_id) }}">{{ n.source.title }}</a>{% else %}{{ n.source.title }}{% endif %}{% else %}From what you told it{% endif %}, {{ n.updated_at | ago }}{% if n.yours %}. Checked by you{% endif %}{% endmacro %}
+{% macro show(n) %}<li><form method="post" action="{{ url_for('portal.memory_note', note_id=n.note_id) }}">
+{% if n.state == "check" %}<p class="tag warn">{{ kinds[n.kind] }}</p><p>{{ n.text }}</p>{% if n.why %}<p class="hint">Why it waits: {{ n.why }}</p>{% endif %}{% else %}<p>{{ n.text }}</p>{% endif %}
+<p class="hint">{{ origin(n) }}</p>
+<div class="actions">{% if n.state == "check" %}<button class="go" name="action" value="use">It's right, use it</button>{% endif %}<button name="action" value="remove">Remove</button></div>
+<details><summary>Edit</summary><label class="sr" for="t{{ n.note_id }}">Note</label><textarea id="t{{ n.note_id }}" name="text" rows="3" maxlength="{{ max_note }}">{{ n.text }}</textarea><button name="action" value="save" style="margin-top:.5rem">Save</button></details></form></li>{% endmacro %}
+{% block main %}
+<div class="head"><h1>Memory</h1><form method="post" action="{{ url_for('portal.memory_learn') }}"><button{% if learning %} disabled{% endif %}>Learn now</button></form></div>
+<p class="muted">What the bot picked up from the letters you changed or wrote yourself. It uses these notes in every new letter and looks for new ones every {{ hours }} hours.</p>
+{% if learning %}<p class="note warn" role="status">Reading your letters now. This page updates by itself.</p>
+<script>const t=setInterval(async()=>{try{if(!(await(await fetch("{{ url_for('portal.memory_learning') }}")).json()).learning){clearInterval(t);location.href=location.pathname}}catch(e){}},3000)</script>
+{% elif info.error %}<p class="note bad">Learning failed {{ info.checked_at | ago }}: {{ info.error }}</p>
+{% elif info.last %}{% set l = info.last %}<p class="muted">Last time, {{ l.at | ago }}: read {{ l.read }} text{{ "s" if l.read != 1 }}, {{ l.new }} new note{{ "s" if l.new != 1 }}, {{ l.changed }} improved, {{ l.removed }} merged or dropped, {{ l.check }} for you to check.</p>{% endif %}
+{% if not persistent %}<p class="note warn">There's no permanent database, so this list is cleared whenever the bot is updated. It then learns again from the letters on Upwork, but your edits, removals and what you typed here are lost.</p>{% endif %}
+<section class="card"><form method="post" action="{{ url_for('portal.memory_teach') }}"><div class="field"><label for="text">Tell it something</label>
+<textarea id="text" name="text" rows="5" maxlength="{{ max_told }}" required placeholder="A project you finished and its result, a fact about the agency, or how you want letters to read"></textarea>
+<p class="hint">You can paste long text too, such as the instructions from your Claude project. Leave out client names.</p></div><button class="go">Teach the bot</button></form></section>
+{% set check = notes | selectattr("state", "equalto", "check") | list %}
+{% if check %}<section class="block"><h2>Is this right?</h2><p class="muted">Not used until you say so.</p><ul class="notes">{% for n in check %}{{ show(n) }}{% endfor %}</ul></section>{% endif %}
+{% set on = notes | selectattr("state", "equalto", "on") | list %}
+{% for kind, name in kinds.items() %}{% set these = on | selectattr("kind", "equalto", kind) | list %}{% if these %}<section class="block"><h2>{{ name }}</h2><ul class="notes">{% for n in these %}{{ show(n) }}{% endfor %}</ul></section>{% endif %}{% endfor %}
+{% if not on and not check %}<p class="empty">Nothing learned yet. Change a letter before you send it, or tell the bot something above.</p>{% endif %}
+{% set off = notes | selectattr("state", "equalto", "off") | list %}
+{% if off %}<details><summary>Removed ({{ off | length }})</summary><ul class="notes">{% for n in off %}<li><form method="post" action="{{ url_for('portal.memory_note', note_id=n.note_id) }}"><p>{{ n.text }}</p><button name="action" value="use">Use it again</button></form></li>{% endfor %}</ul></details>{% endif %}
+{% endblock %}
